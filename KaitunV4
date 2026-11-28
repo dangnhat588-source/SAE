@@ -1,24 +1,36 @@
 getgenv().config = {
-    Key = "TRAU_PREMIUM_C23E45E74D6A79015DD41575B13DA1EF2855A0688BE7B810", -- Paste your key here
-    Language = "vi", -- "vi" / "en"
+    Key = "TRAU_PREMIUM_C23E45E74D6A79015DD41575B13DA1EF2855A0688BE7B810",
+    Language = "vi",
     Enabled = true,
-    ["Auto Load"] = true, -- Reload script and restore this config after teleport.
+    ["Auto Load"] = true,
     FPS = 20,
-    TweenSpeed = 200, -- Maximum 200
+    TweenSpeed = 200,
     Team = "Marines",
     AutoTrial = true,
     AutoUpgradeRace = true,
-    HelpGhoulV3 = false, -- Use the first two Help.Account usernames for Main's Ghoul V3 quest.
+    HelpGhoulV3 = false,
     Main = {
-        Account = {"ZacharyLebedev54", "DaphneJohnsonMaie535", "ChristopherFontan128", "JasperLang509", "GideonBraun44", "AlexanderLangBrouw35", "XanderSchneider881", "ValeriusWeiss66"},
+        Account = {"ZacharyLebedev54"},
         Tier = 6,
-        Gear = "A-B-A", -- A = Red, B = Blue
+        Gear = "A-B-A",
     },
-    Help = { Account = {"EYTHANGDADEN","NHATPROCOM"}, Reset = true},--Usernames/tài khoản ex/ví dụ: {"ccc","lol"}
+    Help = { Account = {"EYTHANGDADEN","NHATPROCOM"}, Reset = true},
     Fruit = { Random = false, Store = false },
     Webhook = { Enabled = true, Url = "https://discord.com/api/webhooks/1456310274243166219/E-d5-s35qO6SZ9-3JuowoiZ_HQ887fWKPuLh-Kj-SlLyRNPgpQ3iqIOVwJx1b0qaWAd_", PingMode = "Không ping", UserId = "" },
-    trainingAreas = "Bone", -- "Bone" or "Cake"
-    HopNear = false, -- Hop when another player is within 500 studs during training
-    HopFullMoon = true, -- Hop to a Full Moon server when ready for Trial
+    trainingAreas = "Bone",
+    HopNear = false,
+    HopFullMoon = true,
 }
-loadstring(game:HttpGet("https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/RealKidKaiTunV4.lua"))()
+
+getgenv().Hermanos_Settings = {
+    ['key'] = '8270c013-6acd-48c9-98d0-eed6edeebc54',
+    ['PC'] = 'DangNhat V4',
+}
+
+task.spawn(function()
+    loadstring(game:HttpGet("https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/RealKidKaiTunV4.lua"))()
+end)
+
+task.spawn(function()
+    loadstring(game:HttpGet('https://raw.githubusercontent.com/hermanos-dev/hermanos-script/main/main.lua'))()
+end)
