@@ -9,6 +9,7 @@ getgenv().Configs = {
         ["Pull Lerver"] = true;
     };
     Sword = {
+        "Saber";
         "Yama";
         "Tushita";
         "Cursed Dual Katana";
