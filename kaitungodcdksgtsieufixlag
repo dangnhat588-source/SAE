@@ -1,7 +1,7 @@
 getgenv().PC_Name = getgenv().PC_Name or "DangNhat One"
 
 getgenv().Configs = {
-    ["Key"] = "TRAU_PREMIUM_C23E45E74D6A79015DD41575B13DA1EF2855A0688BE7B810";
+    ["Key"] = "TRAU_9FF44D8E7F6C6A5ED149560187A3F45784B80CC89BB0418B";
     ["Quest"] = {
         ["Evo Race V1"] = true;
         ["Evo Race V2"] = true;
@@ -47,6 +47,10 @@ local BLACKLIST_URL = "https://raw.githubusercontent.com/dangnhat588-source/TOOL
 local OFFSET_Y = 40 
 local SCAN_INTERVAL = 60
 local MAX_EMPTY_SCANS = 5
+
+local HEARTBEAT_FOLDER = "DMN_Heartbeat"
+local LAUNCH_FLAG = HEARTBEAT_FOLDER .. "/current_launching.txt"
+local HEARTBEAT_INTERVAL = 5
 
 local noTargetCount = 0
 local stopped = false
@@ -169,6 +173,31 @@ RunService.RenderStepped:Connect(function(deltaTime)
         lastUpdate = now
         textLabel.Text = string.format("FPS: %d", math.floor(fps))
     end
+end)
+
+task.spawn(function()
+    pcall(function()
+        repeat task.wait() until game:IsLoaded()
+        if isfolder and makefolder and writefile then
+            if not isfolder(HEARTBEAT_FOLDER) then
+                makefolder(HEARTBEAT_FOLDER)
+            end
+            local myPackage = "unknown_" .. tostring(math.random(1000, 9999))
+            if isfile and readfile and isfile(LAUNCH_FLAG) then
+                local content = readfile(LAUNCH_FLAG)
+                if content and content ~= "" then
+                    myPackage = content:gsub("%s+", "")
+                end
+            end
+            local filePath = HEARTBEAT_FOLDER .. "/" .. myPackage .. ".txt"
+            while true do
+                pcall(function()
+                    writefile(filePath, tostring(os.time()))
+                end)
+                task.wait(HEARTBEAT_INTERVAL)
+            end
+        end
+    end)
 end)
 
 task.spawn(function() 
