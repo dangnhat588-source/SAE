@@ -48,9 +48,6 @@ local OFFSET_Y = 40
 local SCAN_INTERVAL = 60
 local MAX_EMPTY_SCANS = 5
 
-local HEARTBEAT_FOLDER = "DMN_Heartbeat"
-local HEARTBEAT_INTERVAL = 5
-
 local noTargetCount = 0
 local stopped = false
 
@@ -172,27 +169,6 @@ RunService.RenderStepped:Connect(function(deltaTime)
         lastUpdate = now
         textLabel.Text = string.format("FPS: %d", math.floor(fps))
     end
-end)
-
-task.spawn(function()
-    pcall(function()
-        repeat task.wait() until game:IsLoaded()
-        local lp = Players.LocalPlayer
-        repeat task.wait() until lp and lp.Name ~= ""
-
-        if isfolder and makefolder and writefile then
-            if not isfolder(HEARTBEAT_FOLDER) then
-                makefolder(HEARTBEAT_FOLDER)
-            end
-            local filePath = HEARTBEAT_FOLDER .. "/" .. lp.Name .. ".txt"
-            while true do
-                pcall(function()
-                    writefile(filePath, tostring(os.time()))
-                end)
-                task.wait(HEARTBEAT_INTERVAL)
-            end
-        end
-    end)
 end)
 
 task.spawn(function() 
