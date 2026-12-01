@@ -10,7 +10,7 @@ getgenv().config = {
     AutoUpgradeRace = true,
     HelpGhoulV3 = false,
     Main = {
-        Account = {"ChristopherFontan128"},
+        Account = {"ZacharyLebedev54","DaphneJohnsonMaie535","ChristopherFontan128"}, --Usernames/tài khoản ex/ví dụ: {"ccc","lol"}
         Tier = 6,
         Gear = "A-B-A",
     },
