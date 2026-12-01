@@ -10,7 +10,7 @@ getgenv().config = {
     AutoUpgradeRace = true,
     HelpGhoulV3 = false,
     Main = {
-        Account = {"ZacharyLebedev54","DaphneJohnsonMaie535","ChristopherFontan128"}, --Usernames/tài khoản ex/ví dụ: {"ccc","lol"}
+        Account = {"XanderSchneider881","AlexanderLangBrouw35"},
         Tier = 6,
         Gear = "A-B-A",
     },
@@ -35,127 +35,176 @@ task.spawn(function()
     loadstring(game:HttpGet('https://raw.githubusercontent.com/hermanos-dev/hermanos-script/main/main.lua'))()
 end)
 
+local MAX_PLAYERS, MAX_SANE_PING, PING_SAMPLES = 12, 3000, 5
+
+local RunService        = game:GetService("RunService")
+local Players           = game:GetService("Players")
+local Stats             = game:GetService("Stats")
+local Lighting          = game:GetService("Lighting")
+local Workspace         = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CoreGui           = game:GetService("CoreGui")
+local LocalPlayer       = Players.LocalPlayer
+
+Lighting.GlobalShadows = false
+Lighting.EnvironmentDiffuseScale = 0
+Lighting.EnvironmentSpecularScale = 0
+
+local gray = Lighting:FindFirstChild("FullMapGrayscale") or Instance.new("ColorCorrectionEffect", Lighting)
+gray.Name, gray.Saturation, gray.Contrast, gray.Brightness = "FullMapGrayscale", -1, 0, 0
+
+local function optimizeObject(obj)
+    if obj:IsA("BasePart") then
+        obj.Color = Color3.fromRGB(128, 128, 128)
+        obj.Material = Enum.Material.Plastic
+        obj.Reflectance = 0
+        obj.CastShadow = false
+    elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
+        or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles")
+        or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+        obj.Enabled = false
+    end
+end
+
+for _, obj in ipairs(Workspace:GetDescendants()) do optimizeObject(obj) end
+Workspace.DescendantAdded:Connect(function(obj) task.wait(); optimizeObject(obj) end)
+
+local ok, parent = pcall(function() return (gethui and gethui()) or CoreGui end)
+parent = (ok and parent) or LocalPlayer:WaitForChild("PlayerGui")
+if parent:FindFirstChild("InfoHUD") then parent.InfoHUD:Destroy() end
+if parent:FindFirstChild("RaceTigerHUD") then parent.RaceTigerHUD:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name, gui.ResetOnSpawn, gui.IgnoreGuiInset, gui.DisplayOrder = "InfoHUD", false, true, 2147483647
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+pcall(function() gui.OnTopOfCoreBlur = true end)
+gui.Parent = parent
+
+local container = Instance.new("Frame", gui)
+container.BackgroundTransparency = 1
+container.Position = UDim2.new(0, 16, 0, 14)
+container.Size = UDim2.new(0, 420, 0, 180)
+
+local col = Instance.new("UIListLayout", container)
+col.SortOrder, col.Padding = Enum.SortOrder.LayoutOrder, UDim.new(0, 4)
+
+local function makeLabel(p, size, order, color, font)
+    local l = Instance.new("TextLabel", p)
+    l.BackgroundTransparency, l.AutomaticSize = 1, Enum.AutomaticSize.XY
+    l.Size, l.LayoutOrder = UDim2.new(0, 0, 0, size + 4), order
+    l.Font, l.TextSize = font or Enum.Font.FredokaOne, size
+    l.TextColor3 = color or Color3.new(1, 1, 1)
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.TextStrokeColor3, l.TextStrokeTransparency, l.ZIndex, l.Text = Color3.new(0, 0, 0), 0.15, 1000, ""
+    return l
+end
+
+local nameLabel = makeLabel(container, 28, 1, Color3.fromRGB(255, 240, 120))
+nameLabel.Text = LocalPlayer and LocalPlayer.Name or "Unknown"
+
+local raceTigerLabel = makeLabel(container, 19, 2, Color3.fromRGB(120, 235, 255), Enum.Font.GothamBold)
+
+local statsRow = Instance.new("Frame", container)
+statsRow.BackgroundTransparency, statsRow.Size, statsRow.LayoutOrder = 1, UDim2.new(1, 0, 0, 44), 3
+
+local row = Instance.new("UIListLayout", statsRow)
+row.FillDirection, row.VerticalAlignment = Enum.FillDirection.Horizontal, Enum.VerticalAlignment.Bottom
+row.SortOrder, row.Padding = Enum.SortOrder.LayoutOrder, UDim.new(0, 16)
+
+local fpsLabel     = makeLabel(statsRow, 40, 1)
+local pingLabel    = makeLabel(statsRow, 30, 2)
+local playersLabel = makeLabel(container, 28, 4)
+
+local function updatePlayers()
+    local n = #Players:GetPlayers()
+    playersLabel.Text = string.format("Người: %d/%d", n, MAX_PLAYERS)
+    playersLabel.TextColor3 = n >= MAX_PLAYERS and Color3.fromRGB(255, 85, 85)
+        or (n >= 9 and Color3.fromRGB(255, 200, 60) or Color3.fromRGB(85, 230, 130))
+end
+updatePlayers()
+Players.PlayerAdded:Connect(function() task.wait(0.1); updatePlayers() end)
+Players.PlayerRemoving:Connect(function() task.wait(0.1); updatePlayers() end)
+
+local samples = {}
+local function getPing()
+    local ok1, v = pcall(function() return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
+    if ok1 and type(v) == "number" and v >= 0 and v <= MAX_SANE_PING then return v end
+    local ok2, p = pcall(function() return LocalPlayer:GetNetworkPing() * 2000 end)
+    if ok2 and type(p) == "number" and p >= 0 and p <= MAX_SANE_PING then return p end
+end
+
 task.spawn(function()
-    local MAX_PLAYERS, MAX_SANE_PING, PING_SAMPLES = 12, 3000, 5
+    while gui.Parent do
+        local ms = getPing()
+        if ms then
+            table.insert(samples, ms)
+            if #samples > PING_SAMPLES then table.remove(samples, 1) end
+            local c = table.clone(samples); table.sort(c)
+            local n = #c
+            local val = n % 2 == 1 and c[(n + 1) // 2] or (c[n // 2] + c[n // 2 + 1]) / 2
+            pingLabel.Text = string.format("Ping: %dms", math.floor(val + 0.5))
+            pingLabel.TextColor3 = val < 80 and Color3.fromRGB(85, 230, 130)
+                or (val < 150 and Color3.fromRGB(255, 200, 60) or Color3.fromRGB(255, 85, 85))
+        else
+            pingLabel.Text = "Ping: --"
+        end
+        task.wait(0.5)
+    end
+end)
 
-    local RunService  = game:GetService("RunService")
-    local Players     = game:GetService("Players")
-    local Stats       = game:GetService("Stats")
-    local Lighting    = game:GetService("Lighting")
-    local Workspace   = game:GetService("Workspace")
-    local LocalPlayer = Players.LocalPlayer
+local frames, last = 0, os.clock()
+RunService.RenderStepped:Connect(function()
+    frames += 1
+    local t = os.clock()
+    fpsLabel.TextColor3 = Color3.fromHSV((t % 4) / 4, 1, 1)
+    if t - last >= 1 then
+        fpsLabel.Text = "FPS: " .. math.floor(frames / (t - last))
+        frames, last = 0, t
+    end
+end)
 
-    Lighting.GlobalShadows = false
-    Lighting.EnvironmentDiffuseScale = 0
-    Lighting.EnvironmentSpecularScale = 0
+task.spawn(function()
+    local Data = LocalPlayer:WaitForChild("Data")
+    local Race = Data:WaitForChild("Race")
+    local Tiger = Race:WaitForChild("C")
+    local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+    local Event = Remotes:WaitForChild("UpdatePlayerProfileValue")
+    local CommF = Remotes:WaitForChild("CommF_")
 
-    local gray = Lighting:FindFirstChild("FullMapGrayscale") or Instance.new("ColorCorrectionEffect", Lighting)
-    gray.Name, gray.Saturation, gray.Contrast, gray.Brightness = "FullMapGrayscale", -1, 0, 0
+    local showcaseCalls = {
+        { "Showcase", 3, 1239 },
+        { "Showcase", 5, 1238 },
+        { "Showcase", 6, 650 },
+    }
 
-    local function optimizeObject(obj)
-        if obj:IsA("BasePart") then
-            obj.Color = Color3.fromRGB(128, 128, 128)
-            obj.Material = Enum.Material.Plastic
-            obj.Reflectance = 0
-            obj.CastShadow = false
-        elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
-            or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles")
-            or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
-            obj.Enabled = false
+    local hasExecuted = false
+    local isRunning = false
+
+    local function runShowcaseOnce()
+        if hasExecuted or isRunning then return end
+        isRunning = true
+
+        for _, args in ipairs(showcaseCalls) do
+            pcall(function() Event:InvokeServer(unpack(args)) end)
+        end
+
+        pcall(function() CommF:InvokeServer("LoadItem", "Skull Guitar", nil) end)
+        pcall(function() CommF:InvokeServer("LoadItem", "Cursed Dual Katana", nil) end)
+
+        hasExecuted = true
+        isRunning = false
+    end
+
+    local function checkAndUpdate()
+        local tigerNum = tonumber(Tiger.Value) or 0
+        local statusText = hasExecuted and " [Done]" or (tigerNum >= 6 and " [>=6]" or "")
+        raceTigerLabel.Text = string.format("Race: %s | Tiger: %s%s", tostring(Race.Value), tostring(Tiger.Value), statusText)
+        if tigerNum >= 6 and not hasExecuted and not isRunning then
+            task.spawn(runShowcaseOnce)
         end
     end
 
-    for _, obj in ipairs(Workspace:GetDescendants()) do optimizeObject(obj) end
-    Workspace.DescendantAdded:Connect(function(obj) task.wait(); optimizeObject(obj) end)
-
-    local ok, parent = pcall(function() return (gethui and gethui()) or game:GetService("CoreGui") end)
-    parent = (ok and parent) or LocalPlayer:WaitForChild("PlayerGui")
-    if parent:FindFirstChild("InfoHUD") then parent.InfoHUD:Destroy() end
-
-    local gui = Instance.new("ScreenGui")
-    gui.Name, gui.ResetOnSpawn, gui.IgnoreGuiInset, gui.DisplayOrder = "InfoHUD", false, true, 2147483647
-    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    pcall(function() gui.OnTopOfCoreBlur = true end)
-    gui.Parent = parent
-
-    local container = Instance.new("Frame", gui)
-    container.BackgroundTransparency = 1
-    container.Position = UDim2.new(0, 16, 0, 14)
-    container.Size = UDim2.new(0, 420, 0, 140)
-
-    local col = Instance.new("UIListLayout", container)
-    col.SortOrder, col.Padding = Enum.SortOrder.LayoutOrder, UDim.new(0, 4)
-
-    local function makeLabel(p, size, order, color)
-        local l = Instance.new("TextLabel", p)
-        l.BackgroundTransparency, l.AutomaticSize = 1, Enum.AutomaticSize.XY
-        l.Size, l.LayoutOrder = UDim2.new(0, 0, 0, size + 4), order
-        l.Font, l.TextSize = Enum.Font.FredokaOne, size
-        l.TextColor3 = color or Color3.new(1, 1, 1)
-        l.TextXAlignment = Enum.TextXAlignment.Left
-        l.TextStrokeColor3, l.TextStrokeTransparency, l.ZIndex, l.Text = Color3.new(0, 0, 0), 0.2, 1000, ""
-        return l
-    end
-
-    local nameLabel = makeLabel(container, 28, 1, Color3.fromRGB(130, 210, 255))
-    nameLabel.Text = "Tên: " .. (LocalPlayer and LocalPlayer.Name or "Unknown")
-
-    local statsRow = Instance.new("Frame", container)
-    statsRow.BackgroundTransparency, statsRow.Size, statsRow.LayoutOrder = 1, UDim2.new(1, 0, 0, 44), 2
-
-    local row = Instance.new("UIListLayout", statsRow)
-    row.FillDirection, row.VerticalAlignment = Enum.FillDirection.Horizontal, Enum.VerticalAlignment.Bottom
-    row.SortOrder, row.Padding = Enum.SortOrder.LayoutOrder, UDim.new(0, 16)
-
-    local fpsLabel     = makeLabel(statsRow, 40, 1)
-    local pingLabel    = makeLabel(statsRow, 30, 2)
-    local playersLabel = makeLabel(container, 28, 3)
-
-    local function updatePlayers()
-        local n = #Players:GetPlayers()
-        playersLabel.Text = string.format("Người: %d/%d", n, MAX_PLAYERS)
-        playersLabel.TextColor3 = n >= MAX_PLAYERS and Color3.fromRGB(255, 85, 85)
-            or (n >= 9 and Color3.fromRGB(255, 200, 60) or Color3.fromRGB(85, 230, 130))
-    end
-    updatePlayers()
-    Players.PlayerAdded:Connect(function() task.wait(0.1); updatePlayers() end)
-    Players.PlayerRemoving:Connect(function() task.wait(0.1); updatePlayers() end)
-
-    local samples = {}
-    local function getPing()
-        local ok1, v = pcall(function() return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
-        if ok1 and type(v) == "number" and v >= 0 and v <= MAX_SANE_PING then return v end
-        local ok2, p = pcall(function() return LocalPlayer:GetNetworkPing() * 2000 end)
-        if ok2 and type(p) == "number" and p >= 0 and p <= MAX_SANE_PING then return p end
-    end
-
-    task.spawn(function()
-        while gui.Parent do
-            local ms = getPing()
-            if ms then
-                table.insert(samples, ms)
-                if #samples > PING_SAMPLES then table.remove(samples, 1) end
-                local c = table.clone(samples); table.sort(c)
-                local n = #c
-                local val = n % 2 == 1 and c[(n + 1) // 2] or (c[n // 2] + c[n // 2 + 1]) / 2
-                pingLabel.Text = string.format("Ping: %dms", math.floor(val + 0.5))
-                pingLabel.TextColor3 = val < 80 and Color3.fromRGB(85, 230, 130)
-                    or (val < 150 and Color3.fromRGB(255, 200, 60) or Color3.fromRGB(255, 85, 85))
-            else
-                pingLabel.Text = "Ping: --"
-            end
-            task.wait(0.5)
-        end
-    end)
-
-    local frames, last = 0, os.clock()
-    RunService.RenderStepped:Connect(function()
-        frames += 1
-        local t = os.clock()
-        fpsLabel.TextColor3 = Color3.fromHSV((t % 4) / 4, 1, 1)
-        if t - last >= 1 then
-            fpsLabel.Text = "FPS: " .. math.floor(frames / (t - last))
-            frames, last = 0, t
-        end
-    end)
+    checkAndUpdate()
+    Race:GetPropertyChangedSignal("Value"):Connect(checkAndUpdate)
+    Tiger:GetPropertyChangedSignal("Value"):Connect(checkAndUpdate)
 end)
