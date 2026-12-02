@@ -10,7 +10,7 @@ getgenv().config = {
     AutoUpgradeRace = true,
     HelpGhoulV3 = false,
     Main = {
-        Account = {"WilhelminaPostma3867","Farmoftheday004","nickqueen9295","cilini82104","pevu20501ze","nuri81771di","Rponoo03","vone45528","sata2006ro","Titian0003pet","tanoje2000fa","cihu49356jopu"}, --Usernames/tài khoản ex/ví dụ: {"ccc","lol"}
+        Account = {"WilhelminaPostma3867","farmoftheday004","nickqueen9295","cilini82104","pevu20501ze","nuri81771di","Rponoo03","vone45528","sata2006ro","Titian0003pet","tanoje2000fa","cihu49356jopu"}, --Usernames/tài khoản ex/ví dụ: {"ccc","lol"}
         Tier = 6,
         Gear = "A-B-A",
     },
