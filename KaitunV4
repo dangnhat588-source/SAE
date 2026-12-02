@@ -10,7 +10,7 @@ getgenv().config = {
     AutoUpgradeRace = true,
     HelpGhoulV3 = false,
     Main = {
-        Account = {"WilhelminaPostma3867","farmoftheday004","nickqueen9295","cilini82104","pevu20501ze","nuri81771di","Rponoo03","vone45528","sata2006ro","Titian0003pet","tanoje2000fa","cihu49356jopu"}, --Usernames/tài khoản ex/ví dụ: {"ccc","lol"}
+        Account = {"Farmoftheday004","nickqueen9295","cilini82104","pevu20501ze","nuri81771di","Rponoo03","vone45528","sata2006ro","Titian0003pet","tanoje2000fa","cihu49356jopu"}, --Usernames/tài khoản ex/ví dụ: {"ccc","lol"}
         Tier = 6,
         Gear = "A-B-A",
     },
@@ -181,24 +181,44 @@ task.spawn(function()
     local isRunning = false
 
     local function runShowcaseOnce()
-        if hasExecuted or isRunning then return end
+        if hasExecuted or isRunning then
+            return
+        end
         isRunning = true
+        raceTigerLabel.Text = string.format("Race: %s | Tiger: %s (Sending...)", tostring(Race.Value), tostring(Tiger.Value))
 
         for _, args in ipairs(showcaseCalls) do
-            pcall(function() Event:InvokeServer(unpack(args)) end)
+            pcall(function()
+                Event:InvokeServer(unpack(args))
+            end)
         end
 
-        pcall(function() CommF:InvokeServer("LoadItem", "Skull Guitar", nil) end)
-        pcall(function() CommF:InvokeServer("LoadItem", "Cursed Dual Katana", nil) end)
+        pcall(function()
+            CommF:InvokeServer("LoadItem", "Skull Guitar", nil)
+        end)
+
+        pcall(function()
+            CommF:InvokeServer("LoadItem", "Cursed Dual Katana", nil)
+        end)
 
         hasExecuted = true
         isRunning = false
     end
 
     local function checkAndUpdate()
+        local currentRace = Data:FindFirstChild("Race")
+        if currentRace then
+            Race = currentRace
+            local currentTiger = Race:FindFirstChild("C")
+            if currentTiger then
+                Tiger = currentTiger
+            end
+        end
+
         local tigerNum = tonumber(Tiger.Value) or 0
         local statusText = hasExecuted and " [Done]" or (tigerNum >= 6 and " [>=6]" or "")
         raceTigerLabel.Text = string.format("Race: %s | Tiger: %s%s", tostring(Race.Value), tostring(Tiger.Value), statusText)
+
         if tigerNum >= 6 and not hasExecuted and not isRunning then
             task.spawn(runShowcaseOnce)
         end
@@ -207,4 +227,13 @@ task.spawn(function()
     checkAndUpdate()
     Race:GetPropertyChangedSignal("Value"):Connect(checkAndUpdate)
     Tiger:GetPropertyChangedSignal("Value"):Connect(checkAndUpdate)
+
+    task.spawn(function()
+        while gui.Parent do
+            task.wait(10)
+            if gui.Parent then
+                checkAndUpdate()
+            end
+        end
+    end)
 end)
