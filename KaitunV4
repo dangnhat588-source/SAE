@@ -10,7 +10,7 @@ getgenv().config = {
     AutoUpgradeRace = true,
     HelpGhoulV3 = false,
     Main = {
-        Account = {"Farmoftheday004","nickqueen9295","cilini82104","pevu20501ze","nuri81771di","Rponoo03","vone45528","sata2006ro","Titian0003pet","tanoje2000fa","cihu49356jopu"}, --Usernames/tài khoản ex/ví dụ: {"ccc","lol"}
+        Account = {"pevu20501ze","nuri81771di","Rponoo03","vone45528","sata2006ro","Titian0003pet","tanoje2000fa","cihu49356jopu"},
         Tier = 6,
         Gear = "A-B-A",
     },
@@ -44,7 +44,7 @@ local Lighting          = game:GetService("Lighting")
 local Workspace         = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CoreGui           = game:GetService("CoreGui")
-local LocalPlayer       = Players.LocalPlayer
+local LocalPlayer       = Players.LocalPlayer or Players.PlayerAdded:Wait()
 
 Lighting.GlobalShadows = false
 Lighting.EnvironmentDiffuseScale = 0
@@ -134,7 +134,7 @@ local function getPing()
 end
 
 task.spawn(function()
-    while gui.Parent do
+    while gui and gui.Parent do
         local ms = getPing()
         if ms then
             table.insert(samples, ms)
@@ -164,12 +164,16 @@ RunService.RenderStepped:Connect(function()
 end)
 
 task.spawn(function()
-    local Data = LocalPlayer:WaitForChild("Data")
-    local Race = Data:WaitForChild("Race")
-    local Tiger = Race:WaitForChild("C")
-    local Remotes = ReplicatedStorage:WaitForChild("Remotes")
-    local Event = Remotes:WaitForChild("UpdatePlayerProfileValue")
-    local CommF = Remotes:WaitForChild("CommF_")
+    local Data = LocalPlayer:WaitForChild("Data", 30)
+    if not Data then return end
+    local Race = Data:WaitForChild("Race", 30)
+    if not Race then return end
+    local Tiger = Race:WaitForChild("C", 30)
+    if not Tiger then return end
+
+    local Remotes = ReplicatedStorage:WaitForChild("Remotes", 30)
+    local Event = Remotes and Remotes:FindFirstChild("UpdatePlayerProfileValue")
+    local CommF = Remotes and Remotes:FindFirstChild("CommF_")
 
     local showcaseCalls = {
         { "Showcase", 3, 1239 },
@@ -179,6 +183,7 @@ task.spawn(function()
 
     local hasExecuted = false
     local isRunning = false
+    local raceConn, tigerConn
 
     local function runShowcaseOnce()
         if hasExecuted or isRunning then
@@ -188,50 +193,82 @@ task.spawn(function()
         raceTigerLabel.Text = string.format("Race: %s | Tiger: %s (Sending...)", tostring(Race.Value), tostring(Tiger.Value))
 
         for _, args in ipairs(showcaseCalls) do
-            pcall(function()
-                Event:InvokeServer(unpack(args))
-            end)
+            if Event then
+                pcall(function()
+                    Event:InvokeServer(unpack(args))
+                end)
+            end
         end
 
-        pcall(function()
-            CommF:InvokeServer("LoadItem", "Skull Guitar", nil)
-        end)
-
-        pcall(function()
-            CommF:InvokeServer("LoadItem", "Cursed Dual Katana", nil)
-        end)
+        if CommF then
+            pcall(function()
+                CommF:InvokeServer("LoadItem", "Skull Guitar", nil)
+            end)
+            pcall(function()
+                CommF:InvokeServer("LoadItem", "Cursed Dual Katana", nil)
+            end)
+        end
 
         hasExecuted = true
         isRunning = false
     end
 
+    local function bindSignals()
+        if raceConn then raceConn:Disconnect(); raceConn = nil end
+        if tigerConn then tigerConn:Disconnect(); tigerConn = nil end
+        if Race then
+            raceConn = Race:GetPropertyChangedSignal("Value"):Connect(function()
+                local tigerNum = tonumber(Tiger and Tiger.Value) or 0
+                local statusText = hasExecuted and " [Done]" or (tigerNum >= 6 and " [>=6]" or "")
+                raceTigerLabel.Text = string.format("Race: %s | Tiger: %s%s", tostring(Race.Value), tostring(Tiger and Tiger.Value or "?"), statusText)
+            end)
+        end
+        if Tiger then
+            tigerConn = Tiger:GetPropertyChangedSignal("Value"):Connect(function()
+                local tigerNum = tonumber(Tiger.Value) or 0
+                local statusText = hasExecuted and " [Done]" or (tigerNum >= 6 and " [>=6]" or "")
+                raceTigerLabel.Text = string.format("Race: %s | Tiger: %s%s", tostring(Race and Race.Value or "?"), tostring(Tiger.Value), statusText)
+                if tigerNum >= 6 and not hasExecuted and not isRunning then
+                    task.spawn(runShowcaseOnce)
+                end
+            end)
+        end
+    end
+
     local function checkAndUpdate()
         local currentRace = Data:FindFirstChild("Race")
-        if currentRace then
+        local changed = false
+        if currentRace and currentRace ~= Race then
             Race = currentRace
-            local currentTiger = Race:FindFirstChild("C")
-            if currentTiger then
-                Tiger = currentTiger
-            end
+            changed = true
+        end
+        local currentTiger = Race and Race:FindFirstChild("C")
+        if currentTiger and currentTiger ~= Tiger then
+            Tiger = currentTiger
+            changed = true
+        end
+        if changed then
+            bindSignals()
         end
 
-        local tigerNum = tonumber(Tiger.Value) or 0
+        local raceVal = Race and tostring(Race.Value) or "?"
+        local tigerVal = Tiger and tostring(Tiger.Value) or "?"
+        local tigerNum = tonumber(Tiger and Tiger.Value) or 0
         local statusText = hasExecuted and " [Done]" or (tigerNum >= 6 and " [>=6]" or "")
-        raceTigerLabel.Text = string.format("Race: %s | Tiger: %s%s", tostring(Race.Value), tostring(Tiger.Value), statusText)
+        raceTigerLabel.Text = string.format("Race: %s | Tiger: %s%s", raceVal, tigerVal, statusText)
 
         if tigerNum >= 6 and not hasExecuted and not isRunning then
             task.spawn(runShowcaseOnce)
         end
     end
 
+    bindSignals()
     checkAndUpdate()
-    Race:GetPropertyChangedSignal("Value"):Connect(checkAndUpdate)
-    Tiger:GetPropertyChangedSignal("Value"):Connect(checkAndUpdate)
 
     task.spawn(function()
-        while gui.Parent do
+        while gui and gui.Parent do
             task.wait(10)
-            if gui.Parent then
+            if gui and gui.Parent then
                 checkAndUpdate()
             end
         end
