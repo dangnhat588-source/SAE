@@ -15,7 +15,7 @@ getgenv().config = {
         Gear = "A-B-A",
     },
     Help = { Account = {"EYTHANGDADEN","NHATPROCOM"}, Reset = true},
-    Fruit = { Random = false, Store = false },
+    Fruit = { Random = true, Store = true },
     Webhook = { Enabled = true, Url = "https://discord.com/api/webhooks/1456310274243166219/E-d5-s35qO6SZ9-3JuowoiZ_HQ887fWKPuLh-Kj-SlLyRNPgpQ3iqIOVwJx1b0qaWAd_", PingMode = "Không ping", UserId = "" },
     trainingAreas = "Bone",
     HopNear = false,
