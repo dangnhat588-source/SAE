@@ -10,7 +10,7 @@ getgenv().config = {
     AutoUpgradeRace = true,
     HelpGhoulV3 = false,
     Main = {
-        Account = {"FlorencePrinsen128","ghMtnMMtna","67iV3uYJZmUxBKoj"},
+        Account = {"HamiltonPostma92","RaphaelBrownFisc8592","HelenaVisserKrau7446"},
         Tier = 6,
         Gear = "A-B-A",
     },
