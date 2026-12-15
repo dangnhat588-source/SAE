@@ -265,6 +265,104 @@ task.spawn(function()
 	end)
 end)
 
+-- ===== Auto God: báo web khi acc đủ CDK + SGT + Godhuman + gạt cần + level =====
+task.spawn(function()
+	local WEB_URL  = "http://78.154.103.53:10657"   -- địa chỉ web của bạn
+	local HOOK_KEY = "dmn-c702179bc43f316f6e316568"                    -- khớp với HOOK_KEY trong main.py
+	local CHECK_EVERY = 30                               -- giây giữa các lần kiểm tra
+	local MIN_LEVEL = 2800                               -- level tối thiểu (>= 2800)
+
+	-- Tên item cần có (sửa nếu tên trong game khác). SGT = Skull Guitar.
+	local REQUIRED = {
+	    CDK      = "Cursed Dual Katana",
+	    SGT      = "Skull Guitar",
+	    Godhuman = "Godhuman",
+	}
+
+	repeat task.wait() until game:IsLoaded()
+
+	local HttpService = game:GetService("HttpService")
+	local RS = game:GetService("ReplicatedStorage")
+	local player = game:GetService("Players").LocalPlayer
+	repeat task.wait() until player and player:FindFirstChild("Data")
+
+	local CommF = RS:WaitForChild("Remotes"):WaitForChild("CommF_")
+
+	local httpRequest = (syn and syn.request) or (http and http.request) or http_request or request or (fluxus and fluxus.request)
+
+	-- Nạp item vào người trước khi check, rồi đợi 10s cho load xong
+	local function loadItems()
+	    for _, name in ipairs({ "Skull Guitar", "Cursed Dual Katana" }) do
+	        pcall(function() CommF:InvokeServer("LoadItem", name, nil) end)
+	    end
+	    task.wait(10)
+	end
+
+	-- Lấy tên item đang có trong Backpack (sau LoadItem) + đang cầm trên tay
+	local function collectOwned()
+	    local owned = {}
+	    for _, container in ipairs({ player:FindFirstChild("Backpack"), player.Character }) do
+	        if container then
+	            for _, tool in ipairs(container:GetChildren()) do
+	                if tool:IsA("Tool") then owned[tool.Name] = true end
+	            end
+	        end
+	    end
+	    return owned
+	end
+
+	local function getLevel()
+	    local data = player:FindFirstChild("Data")
+	    local lv = data and data:FindFirstChild("Level")
+	    return lv and tonumber(lv.Value) or 0
+	end
+
+	-- Đã gạt cần ở Temple of Time (mở cửa) chưa. Nếu game đổi remote thì sửa hàm này.
+	local function leverPulled()
+	    local ok, res = pcall(function() return CommF:InvokeServer("CheckTempleDoor") end)
+	    return ok and res == true
+	end
+
+	local function sendToWeb()
+	    if not httpRequest then return false, "executor không có http_request" end
+	    local ok, res = pcall(httpRequest, {
+	        Url = WEB_URL .. "/api/hook/god",
+	        Method = "POST",
+	        Headers = { ["Content-Type"] = "application/json" },
+	        Body = HttpService:JSONEncode({ key = HOOK_KEY, username = player.Name }),
+	    })
+	    if not ok or not res then return false, tostring(res) end
+	    local okJson, data = pcall(function() return HttpService:JSONDecode(res.Body) end)
+	    if okJson and data and data.ok then return true, data end
+	    return false, res.Body
+	end
+
+	while true do
+	    loadItems()
+	    local owned = collectOwned()
+	    local missing = {}
+	    for label, itemName in pairs(REQUIRED) do
+	        if not owned[itemName] then table.insert(missing, label) end
+	    end
+
+	    local level = getLevel()
+	    if level < MIN_LEVEL then table.insert(missing, "Level " .. level .. "/" .. MIN_LEVEL) end
+
+	    if #missing == 0 and leverPulled() then
+	        local sent, info = sendToWeb()
+	        if sent then
+	            print("[AutoGod] Đã báo web:", info.moved and "chuyển sang God" or ("giữ nguyên (" .. tostring(info.state) .. ")"))
+	            break
+	        else
+	            warn("[AutoGod] Gửi web lỗi:", info)
+	        end
+	    else
+	        print("[AutoGod] Chưa đủ. Thiếu:", #missing > 0 and table.concat(missing, ", ") or "đã đủ item, chưa gạt cần")
+	    end
+	    task.wait(CHECK_EVERY)
+	end
+end)
+
 task.spawn(function()
 	task.wait(10)
 	pcall(function()
