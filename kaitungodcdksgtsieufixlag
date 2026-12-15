@@ -279,6 +279,15 @@ task.spawn(function()
 	    Godhuman = "Godhuman",
 	}
 
+	-- Thoát hẳn game (đóng cửa sổ Roblox), nếu bị chặn thì Kick dự phòng
+	local function thoatGame()
+	    task.wait(3) -- đợi 3s cho request gửi web xong hẳn
+	    local ok = pcall(function() game:Shutdown() end)
+	    if not ok then
+	        pcall(function() game:GetService("Players").LocalPlayer:Kick("Đã báo web xong, thoát game.") end)
+	    end
+	end
+
 	repeat task.wait() until game:IsLoaded()
 
 	local HttpService = game:GetService("HttpService")
@@ -352,6 +361,7 @@ task.spawn(function()
 	        local sent, info = sendToWeb()
 	        if sent then
 	            print("[AutoGod] Đã báo web:", info.moved and "chuyển sang God" or ("giữ nguyên (" .. tostring(info.state) .. ")"))
+	            thoatGame()
 	            break
 	        else
 	            warn("[AutoGod] Gửi web lỗi:", info)
