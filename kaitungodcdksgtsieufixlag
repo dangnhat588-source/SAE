@@ -346,18 +346,37 @@ task.spawn(function()
 	    return false, res.Body
 	end
 
+	-- Báo trạng thái định kỳ lên web (web hiện online + tiến độ acc)
+	local function sendStatus(level, owned, lever)
+	    if not httpRequest then return end
+	    pcall(httpRequest, {
+	        Url = WEB_URL .. "/api/hook/status",
+	        Method = "POST",
+	        Headers = { ["Content-Type"] = "application/json" },
+	        Body = HttpService:JSONEncode({
+	            key = HOOK_KEY, username = player.Name, pc = getgenv().PC_Name,
+	            level = level, lever = lever,
+	            cdk = owned[REQUIRED.CDK] == true,
+	            sgt = owned[REQUIRED.SGT] == true,
+	            god = owned[REQUIRED.Godhuman] == true,
+	        }),
+	    })
+	end
+
 	while true do
 	    loadItems()
 	    local owned = collectOwned()
+	    local level = getLevel()
+	    local lever = leverPulled()
+	    sendStatus(level, owned, lever)
+
 	    local missing = {}
 	    for label, itemName in pairs(REQUIRED) do
 	        if not owned[itemName] then table.insert(missing, label) end
 	    end
-
-	    local level = getLevel()
 	    if level < MIN_LEVEL then table.insert(missing, "Level " .. level .. "/" .. MIN_LEVEL) end
 
-	    if #missing == 0 and leverPulled() then
+	    if #missing == 0 and lever then
 	        local sent, info = sendToWeb()
 	        if sent then
 	            print("[AutoGod] Đã báo web:", info.moved and "chuyển sang God" or ("giữ nguyên (" .. tostring(info.state) .. ")"))
