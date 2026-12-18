@@ -192,6 +192,21 @@ task.spawn(function()
     local isRunning = false
     local raceConn, tigerConn
 
+    local function thoatGame(delaySec, reason)
+        task.wait(delaySec or 3)
+        local ok = pcall(function()
+            game:Shutdown()
+        end)
+        if not ok then
+            pcall(function()
+                local player = game:GetService("Players").LocalPlayer
+                if player then
+                    player:Kick(reason or "Đã báo web xong, thoát game.")
+                end
+            end)
+        end
+    end
+
     -- Báo về web: acc đã có Cyborg Tiger 6 -> chuyển sang Done
     local reported, reporting = false, false
     local function reportDone()
@@ -228,6 +243,15 @@ task.spawn(function()
                 if code >= 200 and code < 300 then
                     reported = true
                     webLabel.Text = "Web: ĐÃ chuyển Done ✓"
+                    -- chờ showcase chạy xong (tối đa 30s) rồi thoát game
+                    task.spawn(function()
+                        local waited = 0
+                        while not hasExecuted and waited < 30 do
+                            task.wait(1)
+                            waited += 1
+                        end
+                        thoatGame(3, "Đã báo web xong, thoát game.")
+                    end)
                     break
                 elseif code == 403 then
                     webLabel.Text = "Web: SAI HOOK_KEY (403)"
