@@ -36,7 +36,7 @@ task.spawn(function()
 end)
 
 -- ===== CẤU HÌNH GỌI VỀ WEB =====
-local WEB_URL  = "http://78.154.103.53:10657"          -- đổi thành địa chỉ web của bạn
+local WEB_URL  = "https://dangminhnhat2811.freesrv.com"   -- cùng địa chỉ bạn mở web trên trình duyệt
 local HOOK_KEY = "dmn-c702179bc43f316f6e316568"             -- khớp HOOK_KEY trong main.py của web
 
 local MAX_PLAYERS, MAX_SANE_PING, PING_SAMPLES = 12, 3000, 5
