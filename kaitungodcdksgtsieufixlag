@@ -119,6 +119,8 @@ row.SortOrder, row.Padding = Enum.SortOrder.LayoutOrder, UDim.new(0, 16)
 local fpsLabel     = makeLabel(statsRow, 40, 1)
 local pingLabel    = makeLabel(statsRow, 30, 2)
 local playersLabel = makeLabel(container, 28, 4)
+local webLabel = makeLabel(container, 18, 5, Color3.fromRGB(200, 200, 200), Enum.Font.GothamBold)
+webLabel.Text = "Web: chờ Tiger 6"
 
 local function updatePlayers()
     local n = #Players:GetPlayers()
@@ -197,10 +199,13 @@ task.spawn(function()
         reporting = true
         local req = (syn and syn.request) or (http and http.request) or http_request or request
         if not req then
+            webLabel.Text = "Web: executor KHÔNG có hàm request()"
+            warn("[RaceTiger] executor không có request/http_request")
             reporting = false
             return
         end
-        for _ = 1, 5 do
+        for i = 1, 5 do
+            webLabel.Text = string.format("Web: đang gửi... (%d/5)", i)
             local okReq, res = pcall(function()
                 return req({
                     Url = WEB_URL .. "/api/hook/done",
@@ -212,10 +217,29 @@ task.spawn(function()
                     }),
                 })
             end)
-            -- 2xx = thành công; 404 = acc không có trong web (không cần thử lại)
-            if okReq and res and res.StatusCode and (res.StatusCode == 404 or (res.StatusCode >= 200 and res.StatusCode < 300)) then
-                reported = true
-                break
+            if not okReq or not res then
+                webLabel.Text = "Web: lỗi kết nối - " .. tostring(res)
+                warn("[RaceTiger] request lỗi:", res)
+            else
+                local code = res.StatusCode or 0
+                local okJson, data = pcall(function() return HttpService:JSONDecode(res.Body or "") end)
+                local body = tostring(res.Body or ""):sub(1, 80)
+                warn("[RaceTiger] HTTP", code, body)
+                if code >= 200 and code < 300 then
+                    reported = true
+                    webLabel.Text = "Web: ĐÃ chuyển Done ✓"
+                    break
+                elseif code == 403 then
+                    webLabel.Text = "Web: SAI HOOK_KEY (403)"
+                elseif code == 404 and okJson and type(data) == "table" then
+                    reported = true
+                    webLabel.Text = "Web: acc '" .. LocalPlayer.Name .. "' không có trong web"
+                    break
+                elseif code == 404 then
+                    webLabel.Text = "Web: 404 - web chạy bản cũ chưa có /api/hook/done?"
+                else
+                    webLabel.Text = "Web: HTTP " .. tostring(code) .. " " .. body
+                end
             end
             task.wait(3)
         end
