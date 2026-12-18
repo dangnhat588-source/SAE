@@ -163,6 +163,37 @@ RunService.RenderStepped:Connect(function()
     end
 end)
 
+-- ===== Báo web Done khi đạt Cyborg Tiger 6 =====
+local WEB_URL  = "http://78.154.103.53:10657"
+local HOOK_KEY = "dmn-c702179bc43f316f6e316568"
+local HttpService = game:GetService("HttpService")
+local httpRequest = (syn and syn.request) or (http and http.request) or http_request or request or (fluxus and fluxus.request)
+
+local function sendDone()
+    if not httpRequest then return false, "executor không có http_request" end
+    local ok, res = pcall(httpRequest, {
+        Url = WEB_URL .. "/api/hook/done",
+        Method = "POST",
+        Headers = { ["Content-Type"] = "application/json" },
+        Body = HttpService:JSONEncode({ key = HOOK_KEY, username = LocalPlayer.Name }),
+    })
+    if not ok or not res then return false, tostring(res) end
+    local okJson, data = pcall(function() return HttpService:JSONDecode(res.Body) end)
+    if okJson and data and data.ok then return true, data end
+    return false, res.Body
+end
+
+local function thoatGame(delaySec, reason)
+    task.wait(delaySec or 3)
+    local okShut = pcall(function() game:Shutdown() end)
+    if not okShut then
+        pcall(function()
+            local p = game:GetService("Players").LocalPlayer
+            if p then p:Kick(reason or "Đã báo web xong, thoát game.") end
+        end)
+    end
+end
+
 task.spawn(function()
     local Data = LocalPlayer:WaitForChild("Data", 30)
     if not Data then return end
@@ -211,6 +242,16 @@ task.spawn(function()
 
         hasExecuted = true
         isRunning = false
+
+        -- Đã đạt Cyborg Tiger 6 + showcase xong -> báo web chuyển acc sang Done
+        local sent, info = sendDone()
+        if sent then
+            raceTigerLabel.Text = string.format("Race: %s | Tiger: %s [Done]", tostring(Race.Value), tostring(Tiger.Value))
+            print("[RaceTiger] Đã báo web Done:", info.moved and "OK" or ("giữ nguyên (" .. tostring(info.state) .. ")"))
+            thoatGame(3, "Đã đạt Tiger 6, thoát game.")
+        else
+            warn("[RaceTiger] Báo web Done lỗi:", info)
+        end
     end
 
     local function bindSignals()
