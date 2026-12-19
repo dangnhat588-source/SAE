@@ -10,7 +10,7 @@ getgenv().config = {
     AutoUpgradeRace = true,
     HelpGhoulV3 = false,
     Main = {
-        Account = {""},
+        Account = {"AlaricSoderbergMendo","RaphaelBrownFisc8592","HelenaVisserKrau7446"},
         Tier = 6,
         Gear = "A-B-A",
     },
@@ -26,28 +26,6 @@ getgenv().Hermanos_Settings = {
     ['key'] = '8270c013-6acd-48c9-98d0-eed6edeebc54',
     ['PC'] = 'DangNhat V4',
 }
-
--- ===== Tự điền Main.Account = các acc đang ở tab UpV4 trên web =====
-do
-    local WEB0, KEY0 = "https://dangminhnhat2811.freesrv.com", "dmn-c702179bc43f316f6e316568"
-    local req0 = (syn and syn.request) or (http and http.request) or http_request or request
-    if req0 then
-        local okF, resF = pcall(function()
-            return req0({ Url = WEB0 .. "/api/hook/upv4/list?key=" .. KEY0, Method = "GET" })
-        end)
-        if okF and resF and resF.StatusCode == 200 then
-            local okJ, dataF = pcall(function() return game:GetService("HttpService"):JSONDecode(resF.Body) end)
-            if okJ and type(dataF) == "table" and dataF.ok and type(dataF.usernames) == "table" and #dataF.usernames > 0 then
-                getgenv().config.Main.Account = dataF.usernames
-                print("[UpV4] Main.Account =", table.concat(dataF.usernames, ", "))
-            else
-                print("[UpV4] web không có acc nào ở UpV4, giữ nguyên Main.Account trong config")
-            end
-        else
-            warn("[UpV4] không lấy được danh sách từ web, giữ nguyên Main.Account trong config")
-        end
-    end
-end
 
 task.spawn(function()
     loadstring(game:HttpGet("https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/RealKidKaiTunV4.lua"))()
@@ -185,6 +163,37 @@ RunService.RenderStepped:Connect(function()
     end
 end)
 
+-- ===== Báo web Done khi đạt Cyborg Tiger 6 =====
+local WEB_URL  = "http://78.154.103.53:10657"
+local HOOK_KEY = "dmn-c702179bc43f316f6e316568"
+local HttpService = game:GetService("HttpService")
+local httpRequest = (syn and syn.request) or (http and http.request) or http_request or request or (fluxus and fluxus.request)
+
+local function sendDone()
+    if not httpRequest then return false, "executor không có http_request" end
+    local ok, res = pcall(httpRequest, {
+        Url = WEB_URL .. "/api/hook/done",
+        Method = "POST",
+        Headers = { ["Content-Type"] = "application/json" },
+        Body = HttpService:JSONEncode({ key = HOOK_KEY, username = LocalPlayer.Name }),
+    })
+    if not ok or not res then return false, tostring(res) end
+    local okJson, data = pcall(function() return HttpService:JSONDecode(res.Body) end)
+    if okJson and data and data.ok then return true, data end
+    return false, res.Body
+end
+
+local function thoatGame(delaySec, reason)
+    task.wait(delaySec or 3)
+    local okShut = pcall(function() game:Shutdown() end)
+    if not okShut then
+        pcall(function()
+            local p = game:GetService("Players").LocalPlayer
+            if p then p:Kick(reason or "Đã báo web xong, thoát game.") end
+        end)
+    end
+end
+
 task.spawn(function()
     local Data = LocalPlayer:WaitForChild("Data", 30)
     if not Data then return end
@@ -193,7 +202,6 @@ task.spawn(function()
     local Tiger = Race:WaitForChild("C", 30)
     if not Tiger then return end
 
-    getgenv().RaceTigerLoaded = true
     local Remotes = ReplicatedStorage:WaitForChild("Remotes", 30)
     local Event = Remotes and Remotes:FindFirstChild("UpdatePlayerProfileValue")
     local CommF = Remotes and Remotes:FindFirstChild("CommF_")
@@ -215,26 +223,41 @@ task.spawn(function()
         isRunning = true
         raceTigerLabel.Text = string.format("Race: %s | Tiger: %s (Sending...)", tostring(Race.Value), tostring(Tiger.Value))
 
+        -- Ban dau Tiger co the nhay thang len 7-8 (bo qua tung buoc do do tre mang),
+        -- khien ca 3 lenh Showcase + 2 lenh LoadItem ban cung luc 1 frame -> giat/lag.
+        -- Gian cach nho giua moi lenh de tranh don client qua tai cung luc.
         for _, args in ipairs(showcaseCalls) do
             if Event then
                 pcall(function()
                     Event:InvokeServer(unpack(args))
                 end)
             end
+            task.wait(0.2)
         end
 
         if CommF then
             pcall(function()
                 CommF:InvokeServer("LoadItem", "Skull Guitar", nil)
             end)
+            task.wait(0.2)
             pcall(function()
                 CommF:InvokeServer("LoadItem", "Cursed Dual Katana", nil)
             end)
+            task.wait(0.2)
         end
 
         hasExecuted = true
         isRunning = false
-        getgenv().RaceTigerShowcaseDone = true
+
+        -- Đã đạt Cyborg Tiger 6 + showcase xong -> báo web chuyển acc sang Done
+        local sent, info = sendDone()
+        if sent then
+            raceTigerLabel.Text = string.format("Race: %s | Tiger: %s [Done]", tostring(Race.Value), tostring(Tiger.Value))
+            print("[RaceTiger] Đã báo web Done:", info.moved and "OK" or ("giữ nguyên (" .. tostring(info.state) .. ")"))
+            thoatGame(3, "Đã đạt Tiger 6, thoát game.")
+        else
+            warn("[RaceTiger] Báo web Done lỗi:", info)
+        end
     end
 
     local function bindSignals()
@@ -260,8 +283,16 @@ task.spawn(function()
     end
 
     local function checkAndUpdate()
-        local currentRace = Data:FindFirstChild("Race")
+        -- Luon lay lai Data moi tu LocalPlayer (khong dung bien Data co dinh lay 1 lan
+        -- luc dau), vi game co the tao lai folder Data (hoi sinh/len cap/doi race) ->
+        -- Data cu bi treo, Race/Tiger ben duoi no dung yen mai gia tri cu.
+        local currentData = LocalPlayer:FindFirstChild("Data")
         local changed = false
+        if currentData and currentData ~= Data then
+            Data = currentData
+            changed = true
+        end
+        local currentRace = Data and Data:FindFirstChild("Race")
         if currentRace and currentRace ~= Race then
             Race = currentRace
             changed = true
@@ -289,154 +320,22 @@ task.spawn(function()
     bindSignals()
     checkAndUpdate()
 
+    -- Bat ngay khi Data/Race/C duoc tao lai (hoi sinh, len cap...) thay vi cho den vong poll
+    LocalPlayer.ChildAdded:Connect(function(child)
+        if child.Name == "Data" then task.wait(0.2); checkAndUpdate() end
+    end)
+    if Data then
+        Data.ChildAdded:Connect(function(child)
+            if child.Name == "Race" then task.wait(0.2); checkAndUpdate() end
+        end)
+    end
+
     task.spawn(function()
         while gui and gui.Parent do
-            task.wait(10)
+            task.wait(2)   -- giam tu 10s xuong 2s de bat kip ngay ca khi Tiger nhay thang nhieu bac (vd 5 -> 8)
             if gui and gui.Parent then
                 checkAndUpdate()
             end
         end
     end)
-end)
-
--- ===================== BÁO WEB: UpV4 -> Done, rồi thoát game =====================
-task.spawn(function()
-    -- report_done.lua: chỉ làm 1 việc - khi acc đạt Cyborg Tiger 6 thì báo web chuyển UpV4 -> Done, rồi thoát game.
-    -- Chạy độc lập, không phụ thuộc race_tiger.lua (nhưng nếu race_tiger.lua đang chạy thì chờ nó showcase xong rồi mới thoát).
-
-    local WEB_URL  = "https://dangminhnhat2811.freesrv.com"   -- cùng địa chỉ bạn mở web trên trình duyệt
-    local HOOK_KEY = "dmn-c702179bc43f316f6e316568"           -- khớp HOOK_KEY của web
-    local TIGER_NEED = 6
-
-    local Players     = game:GetService("Players")
-    local HttpService = game:GetService("HttpService")
-    local CoreGui     = game:GetService("CoreGui")
-    local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
-
-    -- nhãn trạng thái nhỏ ở góc dưới trái
-    local okP, parent = pcall(function() return (gethui and gethui()) or CoreGui end)
-    parent = (okP and parent) or LocalPlayer:WaitForChild("PlayerGui")
-    if parent:FindFirstChild("ReportDoneHUD") then parent.ReportDoneHUD:Destroy() end
-    local gui = Instance.new("ScreenGui")
-    gui.Name, gui.ResetOnSpawn, gui.IgnoreGuiInset, gui.DisplayOrder = "ReportDoneHUD", false, true, 2147483647
-    gui.Parent = parent
-    local label = Instance.new("TextLabel", gui)
-    label.BackgroundTransparency, label.AutomaticSize = 1, Enum.AutomaticSize.XY
-    label.Position = UDim2.new(0, 16, 1, -40)
-    label.Font, label.TextSize = Enum.Font.GothamBold, 18
-    label.TextColor3 = Color3.fromRGB(200, 200, 200)
-    label.TextStrokeTransparency = 0.15
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    local function setStatus(t) label.Text = "Web: " .. t end
-    setStatus("chờ Tiger " .. TIGER_NEED)
-
-    local function thoatGame(delaySec, reason)
-        task.wait(delaySec or 3)
-        local ok = pcall(function()
-            game:Shutdown()
-        end)
-        if not ok then
-            pcall(function()
-                local player = game:GetService("Players").LocalPlayer
-                if player then
-                    player:Kick(reason or "Đã báo web xong, thoát game.")
-                end
-            end)
-        end
-    end
-
-    local Data = LocalPlayer:WaitForChild("Data", 60)
-    local Race = Data and Data:WaitForChild("Race", 60)
-    if not Race then setStatus("không tìm thấy Data.Race") return end
-
-    local function tigerValue()
-        local c = Race:FindFirstChild("C")
-        return c and (tonumber(c.Value) or 0) or 0
-    end
-
-    -- báo Race + Tiger hiện tại (để web hiện ở tab UpV4 / Done)
-    local function sendRaceTiger()
-        local req = (syn and syn.request) or (http and http.request) or http_request or request
-        if not req then return end
-        pcall(function()
-            req({
-                Url = WEB_URL .. "/api/hook/racetiger",
-                Method = "POST",
-                Headers = { ["Content-Type"] = "application/json" },
-                Body = HttpService:JSONEncode({ key = HOOK_KEY, username = LocalPlayer.Name, race = tostring(Race.Value), tiger = tigerValue() }),
-            })
-        end)
-    end
-
-    -- gửi báo Done; trả về "ok" | "noacc" | "retry"
-    local function sendDone()
-        local req = (syn and syn.request) or (http and http.request) or http_request or request
-        if not req then
-            setStatus("executor KHÔNG có hàm request()")
-            return "retry"
-        end
-        local okReq, res = pcall(function()
-            return req({
-                Url = WEB_URL .. "/api/hook/done",
-                Method = "POST",
-                Headers = { ["Content-Type"] = "application/json" },
-                Body = HttpService:JSONEncode({ key = HOOK_KEY, username = LocalPlayer.Name, race = tostring(Race.Value), tiger = tigerValue() }),
-            })
-        end)
-        if not okReq or not res then
-            setStatus("lỗi kết nối - " .. tostring(res))
-            return "retry"
-        end
-        local code = res.StatusCode or 0
-        local okJson, data = pcall(function() return HttpService:JSONDecode(res.Body or "") end)
-        warn("[ReportDone] HTTP", code, tostring(res.Body or ""):sub(1, 80))
-        if code >= 200 and code < 300 then
-            return "ok"
-        elseif code == 403 then
-            setStatus("SAI HOOK_KEY (403)")
-        elseif code == 404 and okJson and type(data) == "table" then
-            setStatus("acc '" .. LocalPlayer.Name .. "' không có trong web")
-            return "noacc"
-        elseif code == 404 then
-            setStatus("404 - web chạy bản cũ chưa có /api/hook/done?")
-        else
-            setStatus("HTTP " .. tostring(code))
-        end
-        return "retry"
-    end
-
-    local finished = false
-    while not finished and gui.Parent do
-        local tiger = tigerValue()
-        if tiger >= TIGER_NEED then
-            setStatus("đang gửi Done...")
-            local r = sendDone()
-            if r == "ok" then
-                setStatus("ĐÃ chuyển UpV4 → Done ✓")
-                -- xoá acc này khỏi Main.Account (đã Done)
-                pcall(function()
-                    local list = getgenv().config.Main.Account
-                    for i = #list, 1, -1 do
-                        if string.lower(tostring(list[i])) == string.lower(LocalPlayer.Name) then table.remove(list, i) end
-                    end
-                end)
-                -- nếu race_tiger.lua đang chạy thì chờ showcase xong (tối đa 30s)
-                local waited = 0
-                while getgenv().RaceTigerLoaded and not getgenv().RaceTigerShowcaseDone and waited < 30 do
-                    task.wait(1); waited += 1
-                end
-                finished = true
-                thoatGame(3, "Đã báo web xong, thoát game.")
-            elseif r == "noacc" then
-                finished = true   -- acc không có trong web: dừng, không thoát game
-            else
-                task.wait(5)      -- lỗi tạm thời: thử lại
-            end
-        else
-            setStatus(string.format("chờ Tiger %d (hiện %d)", TIGER_NEED, tiger))
-            sendRaceTiger()
-            task.wait(30)
-        end
-    end
-
 end)
