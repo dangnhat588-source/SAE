@@ -35,6 +35,10 @@ task.spawn(function()
     loadstring(game:HttpGet('https://raw.githubusercontent.com/hermanos-dev/hermanos-script/main/main.lua'))()
 end)
 
+-- ===== CẤU HÌNH GỌI VỀ WEB =====
+local WEB_URL  = "https://dangminhnhat2811.freesrv.com"   -- cùng địa chỉ bạn mở web trên trình duyệt
+local HOOK_KEY = "dmn-c702179bc43f316f6e316568"             -- khớp HOOK_KEY trong main.py của web
+
 local MAX_PLAYERS, MAX_SANE_PING, PING_SAMPLES = 12, 3000, 5
 
 local RunService        = game:GetService("RunService")
@@ -44,6 +48,7 @@ local Lighting          = game:GetService("Lighting")
 local Workspace         = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CoreGui           = game:GetService("CoreGui")
+local HttpService       = game:GetService("HttpService")
 local LocalPlayer       = Players.LocalPlayer or Players.PlayerAdded:Wait()
 
 Lighting.GlobalShadows = false
@@ -114,6 +119,8 @@ row.SortOrder, row.Padding = Enum.SortOrder.LayoutOrder, UDim.new(0, 16)
 local fpsLabel     = makeLabel(statsRow, 40, 1)
 local pingLabel    = makeLabel(statsRow, 30, 2)
 local playersLabel = makeLabel(container, 28, 4)
+local webLabel = makeLabel(container, 18, 5, Color3.fromRGB(200, 200, 200), Enum.Font.GothamBold)
+webLabel.Text = "Web: chờ Tiger 6"
 
 local function updatePlayers()
     local n = #Players:GetPlayers()
@@ -163,37 +170,6 @@ RunService.RenderStepped:Connect(function()
     end
 end)
 
--- ===== Báo web Done khi đạt Cyborg Tiger 6 =====
-local WEB_URL  = "http://78.154.103.53:10657"
-local HOOK_KEY = "dmn-c702179bc43f316f6e316568"
-local HttpService = game:GetService("HttpService")
-local httpRequest = (syn and syn.request) or (http and http.request) or http_request or request or (fluxus and fluxus.request)
-
-local function sendDone()
-    if not httpRequest then return false, "executor không có http_request" end
-    local ok, res = pcall(httpRequest, {
-        Url = WEB_URL .. "/api/hook/done",
-        Method = "POST",
-        Headers = { ["Content-Type"] = "application/json" },
-        Body = HttpService:JSONEncode({ key = HOOK_KEY, username = LocalPlayer.Name }),
-    })
-    if not ok or not res then return false, tostring(res) end
-    local okJson, data = pcall(function() return HttpService:JSONDecode(res.Body) end)
-    if okJson and data and data.ok then return true, data end
-    return false, res.Body
-end
-
-local function thoatGame(delaySec, reason)
-    task.wait(delaySec or 3)
-    local okShut = pcall(function() game:Shutdown() end)
-    if not okShut then
-        pcall(function()
-            local p = game:GetService("Players").LocalPlayer
-            if p then p:Kick(reason or "Đã báo web xong, thoát game.") end
-        end)
-    end
-end
-
 task.spawn(function()
     local Data = LocalPlayer:WaitForChild("Data", 30)
     if not Data then return end
@@ -215,6 +191,84 @@ task.spawn(function()
     local hasExecuted = false
     local isRunning = false
     local raceConn, tigerConn
+
+    local function thoatGame(delaySec, reason)
+        task.wait(delaySec or 3)
+        local ok = pcall(function()
+            game:Shutdown()
+        end)
+        if not ok then
+            pcall(function()
+                local player = game:GetService("Players").LocalPlayer
+                if player then
+                    player:Kick(reason or "Đã báo web xong, thoát game.")
+                end
+            end)
+        end
+    end
+
+    -- Báo về web: acc đã có Cyborg Tiger 6 -> chuyển sang Done
+    local reported, reporting = false, false
+    local function reportDone()
+        if reported or reporting then return end
+        reporting = true
+        local req = (syn and syn.request) or (http and http.request) or http_request or request
+        if not req then
+            webLabel.Text = "Web: executor KHÔNG có hàm request()"
+            warn("[RaceTiger] executor không có request/http_request")
+            reporting = false
+            return
+        end
+        for i = 1, 5 do
+            webLabel.Text = string.format("Web: đang gửi... (%d/5)", i)
+            local okReq, res = pcall(function()
+                return req({
+                    Url = WEB_URL .. "/api/hook/done",
+                    Method = "POST",
+                    Headers = { ["Content-Type"] = "application/json" },
+                    Body = HttpService:JSONEncode({
+                        key = HOOK_KEY,
+                        username = LocalPlayer.Name,
+                    }),
+                })
+            end)
+            if not okReq or not res then
+                webLabel.Text = "Web: lỗi kết nối - " .. tostring(res)
+                warn("[RaceTiger] request lỗi:", res)
+            else
+                local code = res.StatusCode or 0
+                local okJson, data = pcall(function() return HttpService:JSONDecode(res.Body or "") end)
+                local body = tostring(res.Body or ""):sub(1, 80)
+                warn("[RaceTiger] HTTP", code, body)
+                if code >= 200 and code < 300 then
+                    reported = true
+                    webLabel.Text = "Web: ĐÃ chuyển Done ✓"
+                    -- chờ showcase chạy xong (tối đa 30s) rồi thoát game
+                    task.spawn(function()
+                        local waited = 0
+                        while not hasExecuted and waited < 30 do
+                            task.wait(1)
+                            waited += 1
+                        end
+                        thoatGame(3, "Đã báo web xong, thoát game.")
+                    end)
+                    break
+                elseif code == 403 then
+                    webLabel.Text = "Web: SAI HOOK_KEY (403)"
+                elseif code == 404 and okJson and type(data) == "table" then
+                    reported = true
+                    webLabel.Text = "Web: acc '" .. LocalPlayer.Name .. "' không có trong web"
+                    break
+                elseif code == 404 then
+                    webLabel.Text = "Web: 404 - web chạy bản cũ chưa có /api/hook/done?"
+                else
+                    webLabel.Text = "Web: HTTP " .. tostring(code) .. " " .. body
+                end
+            end
+            task.wait(3)
+        end
+        reporting = false
+    end
 
     local function runShowcaseOnce()
         if hasExecuted or isRunning then
@@ -242,16 +296,6 @@ task.spawn(function()
 
         hasExecuted = true
         isRunning = false
-
-        -- Đã đạt Cyborg Tiger 6 + showcase xong -> báo web chuyển acc sang Done
-        local sent, info = sendDone()
-        if sent then
-            raceTigerLabel.Text = string.format("Race: %s | Tiger: %s [Done]", tostring(Race.Value), tostring(Tiger.Value))
-            print("[RaceTiger] Đã báo web Done:", info.moved and "OK" or ("giữ nguyên (" .. tostring(info.state) .. ")"))
-            thoatGame(3, "Đã đạt Tiger 6, thoát game.")
-        else
-            warn("[RaceTiger] Báo web Done lỗi:", info)
-        end
     end
 
     local function bindSignals()
@@ -269,6 +313,9 @@ task.spawn(function()
                 local tigerNum = tonumber(Tiger.Value) or 0
                 local statusText = hasExecuted and " [Done]" or (tigerNum >= 6 and " [>=6]" or "")
                 raceTigerLabel.Text = string.format("Race: %s | Tiger: %s%s", tostring(Race and Race.Value or "?"), tostring(Tiger.Value), statusText)
+                if tigerNum >= 6 then
+                    task.spawn(reportDone)
+                end
                 if tigerNum >= 6 and not hasExecuted and not isRunning then
                     task.spawn(runShowcaseOnce)
                 end
@@ -298,6 +345,9 @@ task.spawn(function()
         local statusText = hasExecuted and " [Done]" or (tigerNum >= 6 and " [>=6]" or "")
         raceTigerLabel.Text = string.format("Race: %s | Tiger: %s%s", raceVal, tigerVal, statusText)
 
+        if tigerNum >= 6 then
+            task.spawn(reportDone)
+        end
         if tigerNum >= 6 and not hasExecuted and not isRunning then
             task.spawn(runShowcaseOnce)
         end
