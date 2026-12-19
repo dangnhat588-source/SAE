@@ -175,12 +175,44 @@ local function sendDone()
         Url = WEB_URL .. "/api/hook/done",
         Method = "POST",
         Headers = { ["Content-Type"] = "application/json" },
-        Body = HttpService:JSONEncode({ key = HOOK_KEY, username = LocalPlayer.Name }),
+        Body = HttpService:JSONEncode({ key = HOOK_KEY, username = LocalPlayer.Name,
+            race = (function() local ok, v = pcall(function() return tostring(LocalPlayer.Data.Race.Value) end) return ok and v or nil end)(),
+            tiger = (function() local ok, v = pcall(function() return tonumber(LocalPlayer.Data.Race.C.Value) end) return ok and v or nil end)() }),
     })
     if not ok or not res then return false, tostring(res) end
     local okJson, data = pcall(function() return HttpService:JSONDecode(res.Body) end)
     if okJson and data and data.ok then return true, data end
     return false, res.Body
+end
+
+-- Báo Race + Tiger thực tế lên web (chỉ gửi khi giá trị đổi)
+local lastSentKey = nil
+local sending = false
+local function sendRaceTiger(race, tiger)
+    if not httpRequest or sending then return end
+    if race == nil or tiger == nil then return end
+    local key = tostring(race) .. ":" .. tostring(tiger)
+    if key == lastSentKey then return end
+    sending = true
+    task.spawn(function()
+        local ok, res = pcall(httpRequest, {
+            Url = WEB_URL .. "/api/hook/racetiger",
+            Method = "POST",
+            Headers = { ["Content-Type"] = "application/json" },
+            Body = HttpService:JSONEncode({
+                key = HOOK_KEY,
+                username = LocalPlayer.Name,
+                race = tostring(race),
+                tiger = tiger,
+            }),
+        })
+        if ok and res and (res.StatusCode == 200 or res.Success) then
+            lastSentKey = key
+        else
+            warn("[RaceTiger] Báo Race/Tiger lỗi:", ok and (res and res.Body) or res)
+        end
+        sending = false
+    end)
 end
 
 local function thoatGame(delaySec, reason)
@@ -275,6 +307,9 @@ task.spawn(function()
                 local tigerNum = tonumber(Tiger.Value) or 0
                 local statusText = hasExecuted and " [Done]" or (tigerNum >= 6 and " [>=6]" or "")
                 raceTigerLabel.Text = string.format("Race: %s | Tiger: %s%s", tostring(Race and Race.Value or "?"), tostring(Tiger.Value), statusText)
+                if Race and tonumber(Tiger.Value) then
+                    sendRaceTiger(Race.Value, tonumber(Tiger.Value))
+                end
                 if tigerNum >= 6 and not hasExecuted and not isRunning then
                     task.spawn(runShowcaseOnce)
                 end
@@ -311,6 +346,10 @@ task.spawn(function()
         local tigerNum = tonumber(Tiger and Tiger.Value) or 0
         local statusText = hasExecuted and " [Done]" or (tigerNum >= 6 and " [>=6]" or "")
         raceTigerLabel.Text = string.format("Race: %s | Tiger: %s%s", raceVal, tigerVal, statusText)
+
+        if Race and Tiger and tonumber(Tiger.Value) then
+            sendRaceTiger(Race.Value, tonumber(Tiger.Value))
+        end
 
         if tigerNum >= 6 and not hasExecuted and not isRunning then
             task.spawn(runShowcaseOnce)
