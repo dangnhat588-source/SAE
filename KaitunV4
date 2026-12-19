@@ -1,7 +1,33 @@
--- Tự lấy tên acc đang chạy để điền vào Main.Account
-if not game:IsLoaded() then game.Loaded:Wait() end
-local _Players = game:GetService("Players")
-local _myName = (_Players.LocalPlayer or _Players.PlayerAdded:Wait()).Name
+-- ===== Lấy danh sách acc đang ở tab UpV4 (chưa Done) trên web -> điền vào Main.Account =====
+local WEB_URL  = "http://78.154.103.53:10657"
+local HOOK_KEY = "dmn-c702179bc43f316f6e316568"
+local HttpService = game:GetService("HttpService")
+local httpRequest = (syn and syn.request) or (http and http.request) or http_request or request or (fluxus and fluxus.request)
+
+local function fetchUpV4List()
+    if not httpRequest then
+        warn("[UpV4] executor không có http_request")
+        return {}
+    end
+    for attempt = 1, 3 do
+        local ok, res = pcall(httpRequest, {
+            Url = WEB_URL .. "/api/hook/upv4/list?key=" .. HOOK_KEY,
+            Method = "GET",
+        })
+        if ok and res and res.StatusCode == 200 then
+            local okJson, data = pcall(function() return HttpService:JSONDecode(res.Body) end)
+            if okJson and data and data.ok and type(data.usernames) == "table" then
+                return data.usernames
+            end
+        end
+        warn("[UpV4] lấy danh sách lần " .. attempt .. " lỗi:", ok and (res and (res.StatusCode or res.Body)) or res)
+        task.wait(2)
+    end
+    return {}
+end
+
+local upv4Accounts = fetchUpV4List()
+print("[UpV4] Main.Account =", table.concat(upv4Accounts, ", "))
 
 getgenv().config = {
     Key = "TRAU_PREMIUM_C23E45E74D6A79015DD41575B13DA1EF2855A0688BE7B810",
@@ -15,7 +41,7 @@ getgenv().config = {
     AutoUpgradeRace = true,
     HelpGhoulV3 = false,
     Main = {
-        Account = { _myName },
+        Account = upv4Accounts,
         Tier = 6,
         Gear = "A-B-A",
     },
@@ -169,10 +195,6 @@ RunService.RenderStepped:Connect(function()
 end)
 
 -- ===== Báo web Done khi đạt Cyborg Tiger 6 =====
-local WEB_URL  = "http://78.154.103.53:10657"
-local HOOK_KEY = "dmn-c702179bc43f316f6e316568"
-local HttpService = game:GetService("HttpService")
-local httpRequest = (syn and syn.request) or (http and http.request) or http_request or request or (fluxus and fluxus.request)
 
 local function sendDone()
     if not httpRequest then return false, "executor không có http_request" end
