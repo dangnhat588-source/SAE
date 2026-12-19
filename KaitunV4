@@ -196,7 +196,19 @@ end)
 
 -- ===== Báo web Done khi đạt Cyborg Tiger 6 =====
 
+-- Acc help (nằm trong config.Help.Account) không có trên web -> không báo Race/Tiger/Done
+local isHelpAcc = false
+do
+    local myName = tostring(LocalPlayer.Name):lower()
+    local helpList = getgenv().config and getgenv().config.Help and getgenv().config.Help.Account or {}
+    for _, n in ipairs(helpList) do
+        if tostring(n):lower() == myName then isHelpAcc = true break end
+    end
+end
+if isHelpAcc then print("[Web] Acc help -> không báo Race/Tiger/Done lên web") end
+
 local function sendDone()
+    if isHelpAcc then return false, "acc help, bỏ qua" end
     if not httpRequest then return false, "executor không có http_request" end
     local ok, res = pcall(httpRequest, {
         Url = WEB_URL .. "/api/hook/done",
@@ -215,11 +227,13 @@ end
 -- Báo Race + Tiger thực tế lên web (chỉ gửi khi giá trị đổi)
 local lastSentKey = nil
 local sending = false
+local nextTry = 0
 local function sendRaceTiger(race, tiger)
-    if not httpRequest or sending then return end
+    if isHelpAcc or not httpRequest or sending then return end
     if race == nil or tiger == nil then return end
     local key = tostring(race) .. ":" .. tostring(tiger)
     if key == lastSentKey then return end
+    if os.clock() < nextTry then return end      -- đang nghỉ sau lỗi, không gửi dồn dập
     sending = true
     task.spawn(function()
         local ok, res = pcall(httpRequest, {
@@ -233,10 +247,17 @@ local function sendRaceTiger(race, tiger)
                 tiger = tiger,
             }),
         })
-        if ok and res and (res.StatusCode == 200 or res.Success) then
+        local code = ok and res and res.StatusCode or nil
+        if code == 200 then
             lastSentKey = key
+            nextTry = 0
             print("[RaceTiger] Đã báo web:", tostring(race), tostring(tiger))
+        elseif code == 404 then
+            -- acc này chưa được thêm vào web (vd acc phụ): thử lại sau 2 phút
+            nextTry = os.clock() + 120
+            warn("[RaceTiger] Web chưa có acc " .. LocalPlayer.Name .. ", thử lại sau 2 phút")
         else
+            nextTry = os.clock() + 10
             warn("[RaceTiger] Báo Race/Tiger lỗi:", ok and (res and res.Body) or res)
         end
         sending = false
@@ -277,7 +298,7 @@ task.spawn(function()
     local raceConn, tigerConn
 
     local function runShowcaseOnce()
-        if hasExecuted or isRunning then
+        if isHelpAcc or hasExecuted or isRunning then   -- acc help: không showcase, không báo web, không thoát game
             return
         end
         isRunning = true
