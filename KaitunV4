@@ -1,3 +1,8 @@
+-- Tự lấy tên acc đang chạy để điền vào Main.Account
+if not game:IsLoaded() then game.Loaded:Wait() end
+local _Players = game:GetService("Players")
+local _myName = (_Players.LocalPlayer or _Players.PlayerAdded:Wait()).Name
+
 getgenv().config = {
     Key = "TRAU_PREMIUM_C23E45E74D6A79015DD41575B13DA1EF2855A0688BE7B810",
     Language = "vi",
@@ -10,7 +15,7 @@ getgenv().config = {
     AutoUpgradeRace = true,
     HelpGhoulV3 = false,
     Main = {
-        Account = {},
+        Account = { _myName },
         Tier = 6,
         Gear = "A-B-A",
     },
