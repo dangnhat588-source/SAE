@@ -235,6 +235,7 @@ local function sendRaceTiger(race, tiger)
         })
         if ok and res and (res.StatusCode == 200 or res.Success) then
             lastSentKey = key
+            print("[RaceTiger] Đã báo web:", tostring(race), tostring(tiger))
         else
             warn("[RaceTiger] Báo Race/Tiger lỗi:", ok and (res and res.Body) or res)
         end
