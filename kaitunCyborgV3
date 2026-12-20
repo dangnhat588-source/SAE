@@ -1,0 +1,67 @@
+local j="{\"RaceV4Enabled\":false,\"RaceV3Enabled\":false,\"AttackHeight\":30,\"TushitaEnabled\":false,\"AttackEnabled\":true,\"PullLeverEnabled\":false,\"DebugEnabled\":false,\"GhostFruitEnabled\":false,\"SearchPause\":10,\"RaidEnabled\":false,\"BerryEnabled\":false,\"GuitarEnabled\":false,\"AuraEnabled\":true,\"KenEnabled\":false,\"WebhookAddress\":\"\",\"PortalEnabled\":true,\"AutoLoadEnabled\":true,\"CyborgEnabled\":true,\"MovementSpeed\":200,\"TTKEnabled\":false,\"RandomEnabled\":false,\"Destination\":\"Berries\",\"Language\":\"Tiếng Việt\",\"GunHeight\":35,\"BuyLegendaryEnabled\":false,\"VisitedJobs\":{\"6fb7b6f8-b1a6-4275-a9d8-2b3f0c8f40b5\":true,\"34b478d0-3735-47da-8d69-9f9cc3f64103\":true,\"29627f95-dd39-4414-8266-59db72c4d7e9\":true,\"6cbe4fdd-3ebe-4a37-9a87-3a6c22be93f1\":true,\"45556371-103f-448a-8b29-36c1bb16d88c\":true,\"79c037cc-3575-4a51-8fa5-fc1207af7c3b\":true},\"YamaEnabled\":false,\"FruitWebhookEnabled\":false,\"WebhookEnabled\":false,\"BossEnabled\":false,\"StoreEnabled\":false,\"GhoulEnabled\":false,\"WeaponCategory\":\"Melee\",\"SearchEnabled\":false,\"BuyHakiColorEnabled\":false,\"InitialSide\":\"Marines\",\"ChestEnabled\":false,\"PortalFruitEnabled\":false,\"FruitEnabled\":false}";if writefile then writefile('RealKidHop_'..tostring(game:GetService('Players').LocalPlayer.UserId)..'.json',j) end;getgenv().RealKidHopConfig=game:GetService('HttpService'):JSONDecode(j)
+getgenv().Key = "TRAU_PREMIUM_C23E45E74D6A79015DD41575B13DA1EF2855A0688BE7B810"
+loadstring(game:HttpGet("https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/RealKidHop.lua"))()
+
+-- ===== Báo web khi đạt Cyborg rồi thoát game =====
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+
+local WEB = "http://78.154.103.53:10657"
+local HOOK_KEY = "dmn-c702179bc43f316f6e316568"
+
+local Data = LocalPlayer:WaitForChild("Data", 30)
+local Race = Data and Data:WaitForChild("Race", 30)
+local race = Race and tostring(Race.Value) or nil
+
+local function thoatGame(delaySec, reason)
+    task.wait(delaySec or 3)
+    local okShut = pcall(function() game:Shutdown() end)
+    if not okShut then
+        pcall(function()
+            local p = game:GetService("Players").LocalPlayer
+            if p then p:Kick(reason or "Đã báo web xong, thoát game.") end
+        end)
+    end
+end
+
+local function postWeb(path, tbl)
+    local req = (syn and syn.request) or http_request or request
+        or (fluxus and fluxus.request)
+    if not req then return false, "no request fn" end
+    local ok, res = pcall(req, {
+        Url = WEB .. path,
+        Method = "POST",
+        Headers = {["Content-Type"] = "application/json"},
+        Body = HttpService:JSONEncode(tbl),
+    })
+    if not ok or not res then return false, tostring(res) end
+    local code = res.StatusCode or res.status_code or 0
+    return code >= 200 and code < 300, res.Body
+end
+
+if race == "Cyborg" then
+    local sent = false
+    for i = 1, 5 do
+        local ok, body = postWeb("/api/hook/upv4", {
+            key = HOOK_KEY,
+            username = LocalPlayer.Name,
+        })
+        if ok then
+            sent = true
+            postWeb("/api/hook/racetiger", {
+                key = HOOK_KEY,
+                username = LocalPlayer.Name,
+                race = race,
+                tiger = 0,
+            })
+            break
+        end
+        warn("[Cyborg] báo web lỗi lần " .. i .. ": " .. tostring(body))
+        task.wait(3)
+    end
+
+    if sent then
+        thoatGame(3, "Đã báo web xong (Cyborg), thoát game.")
+    end
+end
