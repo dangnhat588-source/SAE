@@ -264,13 +264,14 @@ local function sendRaceTiger(race, tiger)
     end)
 end
 
-local function thoatGame(delaySec, reason)
-    task.wait(delaySec or 3)
-    local okShut = pcall(function() game:Shutdown() end)
-    if not okShut then
+local function thoatGame()
+    task.wait(3) -- đợi 3s cho request gửi web xong hẳn
+    local ok = pcall(function()
+        game:Shutdown()
+    end)
+    if not ok then
         pcall(function()
-            local p = game:GetService("Players").LocalPlayer
-            if p then p:Kick(reason or "Đã báo web xong, thoát game.") end
+            game:GetService("Players").LocalPlayer:Kick("Đã báo web xong, thoát game.")
         end)
     end
 end
@@ -328,17 +329,17 @@ task.spawn(function()
         end
 
         hasExecuted = true
-        isRunning = false
 
         -- Đã đạt Cyborg Tiger 6 + showcase xong -> báo web chuyển acc sang Done
         local sent, info = sendDone()
-        if sent then
-            raceTigerLabel.Text = string.format("Race: %s | Tiger: %s [Done]", tostring(Race.Value), tostring(Tiger.Value))
-            print("[RaceTiger] Đã báo web Done:", info.moved and "OK" or ("giữ nguyên (" .. tostring(info.state) .. ")"))
-            thoatGame(3, "Đã đạt Tiger 6, thoát game.")
-        else
-            warn("[RaceTiger] Báo web Done lỗi:", info)
+        while not sent do -- gửi lỗi thì thử lại đến khi được
+            warn("[RaceTiger] Báo web Done lỗi, thử lại sau 10s:", info)
+            task.wait(10)
+            sent, info = sendDone()
         end
+        raceTigerLabel.Text = string.format("Race: %s | Tiger: %s [Done]", tostring(Race.Value), tostring(Tiger.Value))
+        print("[RaceTiger] Đã báo web Done:", info.moved and "OK" or ("giữ nguyên (" .. tostring(info.state) .. ")"))
+        thoatGame()
     end
 
     local function bindSignals()
