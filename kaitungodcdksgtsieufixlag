@@ -1,32 +1,34 @@
 getgenv().PC_Name = getgenv().PC_Name or "DangNhat One"
 
 getgenv().Configs = {
-	["Key"] = "TRAU_PREMIUM_C23E45E74D6A79015DD41575B13DA1EF2855A0688BE7B810";
-	["Quest"] = {
-		["Evo Race V1"] = true;
-		["Evo Race V2"] = true;
-		["RGB Haki"] = true;
-		["Pull Lerver"] = true;
-	};
-	Sword = {
-		"Saber";
-		"Yama";
-		"Tushita";
-		"Cursed Dual Katana";
-	};
-	Gun = {
-		"Skull Guitar";
-	};
-	["Auto Active Race V4"] = true;
-	["FPS Limit"] = 10;
-	["Auto Load"] = true;
-	["Boost FPS"] = true;
-	["Hop Fruits"] = true;
-	["Hop Near"] = {Enabled = false; Distance = 500;};
-	["Webhook"] = {
-		["URL"] = "";
-		["Interval"] = 300;
-	};
+    ["Key"] = "TRAU_PREMIUM_C23E45E74D6A79015DD41575B13DA1EF2855A0688BE7B810"; -- Để trống để dùng key đã lưu hoặc nhập qua UI
+    ["Quest"] = {
+        ["Evo Race V1"] = true;
+        ["Evo Race V2"] = true;
+        ["RGB Haki"] = true;
+        ["Pull Lerver"] = true;
+    };
+    GetMelee = true; -- false để bỏ qua mua võ và cày mastery võ
+    Sword = {
+        "Saber";
+        "Yama";
+        "Tushita";
+        "Cursed Dual Katana";
+    };
+    Gun = {
+        "Skull Guitar";
+    };
+    ["Auto Active Race V4"] = true;
+    ["FPS Limit"] = 10;
+    ["Auto Load"] = false;
+    ["Boost FPS"] = true;
+    ["Random Fruits"] = true;
+    ["Hop Fruits"] = true; -- Bật để hop tìm trái 1M lên sea 3
+    ["Hop Near"] = {Enabled = false; Distance = 500;};-- Hop khi có người chơi khác ở gần
+    ["Webhook"] = {
+        ["URL"] = ""; -- Discord webhook URL; để trống để tắt
+        ["Interval"] = 300; -- Gửi báo cáo mỗi 300 giây
+    };
 };
 
 getgenv().Hermanos_Settings = {
@@ -346,37 +348,18 @@ task.spawn(function()
 	    return false, res.Body
 	end
 
-	-- Báo trạng thái định kỳ lên web (web hiện online + tiến độ acc)
-	local function sendStatus(level, owned, lever)
-	    if not httpRequest then return end
-	    pcall(httpRequest, {
-	        Url = WEB_URL .. "/api/hook/status",
-	        Method = "POST",
-	        Headers = { ["Content-Type"] = "application/json" },
-	        Body = HttpService:JSONEncode({
-	            key = HOOK_KEY, username = player.Name, pc = getgenv().PC_Name,
-	            level = level, lever = lever,
-	            cdk = owned[REQUIRED.CDK] == true,
-	            sgt = owned[REQUIRED.SGT] == true,
-	            god = owned[REQUIRED.Godhuman] == true,
-	        }),
-	    })
-	end
-
 	while true do
 	    loadItems()
 	    local owned = collectOwned()
-	    local level = getLevel()
-	    local lever = leverPulled()
-	    sendStatus(level, owned, lever)
-
 	    local missing = {}
 	    for label, itemName in pairs(REQUIRED) do
 	        if not owned[itemName] then table.insert(missing, label) end
 	    end
+
+	    local level = getLevel()
 	    if level < MIN_LEVEL then table.insert(missing, "Level " .. level .. "/" .. MIN_LEVEL) end
 
-	    if #missing == 0 and lever then
+	    if #missing == 0 and leverPulled() then
 	        local sent, info = sendToWeb()
 	        if sent then
 	            print("[AutoGod] Đã báo web:", info.moved and "chuyển sang God" or ("giữ nguyên (" .. tostring(info.state) .. ")"))
