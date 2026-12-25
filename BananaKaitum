@@ -1,0 +1,768 @@
+local s = [==[
+if getgenv().BananaAfkLoaded then return end
+getgenv().BananaAfkLoaded = true
+repeat task.wait(0.5) until game:IsLoaded()
+local Players = game:GetService("Players")
+repeat task.wait(0.5) until Players.LocalPlayer
+
+local lp = Players.LocalPlayer
+local ts = game:GetService("TeleportService")
+local hs = game:GetService("HttpService")
+local cg = game:GetService("CoreGui")
+local vu = game:GetService("VirtualUser")
+local gs = game:GetService("GuiService")
+local rs = game:GetService("RunService")
+local lt = game:GetService("Lighting")
+
+local qot = queue_on_teleport
+    or queueonteleport
+    or (syn and syn.queue_on_teleport)
+    or (fluxus and fluxus.queue_on_teleport)
+
+local queueSeq = 0
+local lastQueuedSkip = nil
+
+local function queueMode(skipInitialHop)
+    if type(qot) ~= "function" or type(s) ~= "string" then return false end
+    local wantSkip = skipInitialHop == true
+    if lastQueuedSkip == wantSkip then return true end
+
+    local nextSeq = queueSeq + 1
+    local a, b = "[=" .. "=[", "]=" .. "=]"
+    local flag = wantSkip and "true" or "false"
+    local payload =
+        "local seq = " .. tostring(nextSeq) .. "\n"
+        .. "if seq >= (getgenv().__BananaQueueSeq or 0) then\n"
+        .. "    getgenv().__BananaQueueSeq = seq\n"
+        .. "    getgenv().__BananaSkipInitialHop = " .. flag .. "\n"
+        .. "end\n"
+        .. "if not getgenv().__BananaAfkBooting and not getgenv().BananaAfkLoaded then\n"
+        .. "    getgenv().__BananaAfkBooting = true\n"
+        .. "    task.delay(0.5, function()\n"
+        .. "        getgenv().__BananaAfkBooting = nil\n"
+        .. "        getgenv().__BananaQueueSeq = nil\n"
+        .. "        if getgenv().BananaAfkLoaded then return end\n"
+        .. "        local s = " .. a .. s .. b .. "\n"
+        .. "        " .. s .. "\n"
+        .. "    end)\n"
+        .. "end"
+
+    local ok, res = pcall(qot, payload)
+    if ok and res ~= false then
+        queueSeq = nextSeq
+        lastQueuedSkip = wantSkip
+        return true
+    end
+    return false
+end
+
+local teleporting = false
+local activePlaceId = nil
+local activeLoopMode = false
+local internalTeleport = false
+local teleportInFlight = false
+local pendingRejoinPlaceId = nil
+
+local currentAttemptId = 0
+local activeAttemptId = 0
+local activeAttemptPlaceId = nil
+local activeAttemptStart = 0
+local lastFailedAttemptId = 0
+local lastFailureKind = nil
+local lastFailureCooldownAt = 0
+local lastTeleportActivity = 0
+local timedOutAttempt = nil
+local suppressLateFailureUntil = 0
+local lastAttemptMeta = nil
+
+local teleportCooldownUntil = 0
+local apiCooldownUntil = 0
+local apiFailureStreak = 0
+local floodStreak = 0
+local timeoutStreak = 0
+local triedServers = {}
+
+local function waitForCooldown()
+    while true do
+        local rem = teleportCooldownUntil - os.clock()
+        if rem <= 0 then break end
+        task.wait(math.min(rem, 0.5))
+    end
+end
+
+local function applyApiBackoff(isRateLimited)
+    apiFailureStreak = apiFailureStreak + 1
+    local delaySec
+    if isRateLimited then
+        delaySec = math.min(20 + apiFailureStreak * 15, 120)
+    else
+        delaySec = math.min(5 * (2 ^ math.min(apiFailureStreak - 1, 4)), 60)
+    end
+    apiCooldownUntil = math.max(apiCooldownUntil, os.clock() + delaySec)
+end
+
+local function applyTeleportFailureCooldown(teleportResult, errorMessage)
+    local msg = tostring(errorMessage or ""):lower()
+    local now = os.clock()
+
+    if teleportResult == Enum.TeleportResult.Flooded
+        or msg:find("flood")
+        or msg:find("too many")
+        or msg:find("rate limit")
+    then
+        floodStreak = floodStreak + 1
+        local delaySec = math.min(15 + floodStreak * 10, 60)
+        teleportCooldownUntil = math.max(teleportCooldownUntil, now + delaySec)
+        return "flood"
+    end
+
+    if teleportResult == Enum.TeleportResult.IsTeleporting
+        or msg:find("already teleporting")
+    then
+        teleportCooldownUntil = math.max(teleportCooldownUntil, now + 12)
+        return "busy"
+    end
+
+    floodStreak = 0
+
+    if teleportResult == Enum.TeleportResult.Unauthorized then
+        teleportCooldownUntil = math.max(teleportCooldownUntil, now + 8)
+        return "unauthorized"
+    end
+
+    if teleportResult == Enum.TeleportResult.GameFull
+        or teleportResult == Enum.TeleportResult.GameEnded
+        or teleportResult == Enum.TeleportResult.GameNotFound
+        or msg:find("772")
+        or msg:find("773")
+    then
+        teleportCooldownUntil = math.max(teleportCooldownUntil, now + 2)
+        return "server_bad"
+    end
+
+    teleportCooldownUntil = math.max(teleportCooldownUntil, now + 4)
+    return "other"
+end
+
+local function applyTimeoutBackoff(attemptId, placeId)
+    local now = os.clock()
+    timeoutStreak = timeoutStreak + 1
+    local delaySec = math.min(6 + timeoutStreak * 4, 30)
+    teleportCooldownUntil = math.max(teleportCooldownUntil, now + delaySec)
+    timedOutAttempt = {
+        id = attemptId,
+        placeId = placeId,
+        expiresAt = now + 45,
+    }
+end
+
+local function getLowestServers(placeId, maxPlayersExclusive)
+    if maxPlayersExclusive and maxPlayersExclusive <= 1 then
+        return {}
+    end
+    if os.clock() < apiCooldownUntil then
+        return {}
+    end
+
+    local candidates = {}
+    local cursor = nil
+    local hadSuccess = false
+    local hadError = false
+
+    for _ = 1, 3 do
+        local url = "https://games.roblox.com/v1/games/" .. tostring(placeId)
+            .. "/servers/Public?sortOrder=Asc&excludeFullGames=true&limit=100"
+            .. (cursor and ("&cursor=" .. hs:UrlEncode(cursor)) or "")
+
+        local ok, body = pcall(function() return game:HttpGet(url) end)
+        if not ok or type(body) ~= "string" or body == "" then
+            local errText = tostring(body or ""):lower()
+            local isRate = errText:find("429") or errText:find("too many") or errText:find("rate limit")
+            hadError = true
+            applyApiBackoff(isRate ~= nil)
+            break
+        end
+
+        local okj, data = pcall(function() return hs:JSONDecode(body) end)
+        if not okj or type(data) ~= "table" then
+            local bodyLower = body:lower()
+            local isRate = bodyLower:find("429") or bodyLower:find("too many") or bodyLower:find("rate limit")
+            hadError = true
+            applyApiBackoff(isRate ~= nil)
+            break
+        end
+
+        if data.errors then
+            local okErr, errJson = pcall(function() return hs:JSONEncode(data.errors) end)
+            local errText = okErr and errJson:lower() or ""
+            local isRate = errText:find("too many") or errText:find("429") or errText:find("rate limit")
+            hadError = true
+            applyApiBackoff(isRate ~= nil)
+            break
+        end
+
+        if type(data.data) ~= "table" then
+            hadError = true
+            applyApiBackoff(false)
+            break
+        end
+
+        hadSuccess = true
+        for _, srv in ipairs(data.data) do
+            if type(srv) == "table"
+                and srv.id
+                and srv.id ~= game.JobId
+                and not triedServers[srv.id]
+                and type(srv.playing) == "number"
+                and type(srv.maxPlayers) == "number"
+                and srv.playing > 0
+                and srv.playing < srv.maxPlayers
+                and (not maxPlayersExclusive or srv.playing < maxPlayersExclusive)
+            then
+                table.insert(candidates, srv)
+            end
+        end
+
+        if #candidates > 0 then break end
+        local lastSrv = data.data[#data.data]
+        if maxPlayersExclusive and lastSrv and type(lastSrv.playing) == "number" and lastSrv.playing >= maxPlayersExclusive then
+            break
+        end
+        cursor = data.nextPageCursor
+        if not cursor then break end
+        task.wait(0.5)
+    end
+
+    if hadSuccess and not hadError then
+        apiFailureStreak = 0
+    end
+
+    table.sort(candidates, function(a, b)
+        if a.playing == b.playing then
+            local pa = (type(a.ping) == "number") and a.ping or 9999
+            local pb = (type(b.ping) == "number") and b.ping or 9999
+            if pa ~= pb then
+                return pa < pb
+            end
+            return tostring(a.id) < tostring(b.id)
+        end
+        return a.playing < b.playing
+    end)
+
+    return candidates
+end
+
+local function waitForTeleportResult(myAttempt, idleTimeout, maxTimeout)
+    local start = os.clock()
+    lastTeleportActivity = start
+    while true do
+        if activeAttemptId ~= myAttempt then
+            return "cancelled"
+        end
+        if lastFailedAttemptId == myAttempt then
+            teleportInFlight = false
+            activeAttemptId = 0
+            return "failed"
+        end
+        local now = os.clock()
+        if now - start >= maxTimeout or now - lastTeleportActivity >= idleTimeout then
+            break
+        end
+        task.wait(0.25)
+    end
+    if activeAttemptId == myAttempt then
+        teleportInFlight = false
+        activeAttemptId = 0
+    end
+    return "timeout"
+end
+
+local function startAttempt(placeId, loopMode)
+    currentAttemptId = currentAttemptId + 1
+    local myAttempt = currentAttemptId
+    local now = os.clock()
+    activeAttemptId = myAttempt
+    activeAttemptPlaceId = placeId
+    activeAttemptStart = now
+    lastFailedAttemptId = 0
+    lastFailureKind = nil
+    teleportInFlight = true
+    lastTeleportActivity = now
+    lastAttemptMeta = {
+        id = myAttempt,
+        placeId = placeId,
+        loopMode = loopMode,
+        expiresAt = now + 60,
+    }
+    return myAttempt
+end
+
+local function teleportLowest(placeId, onlyIfSmaller, loopUntilSuccess)
+    if teleporting then return end
+    teleporting = true
+    placeId = tonumber(placeId) or game.PlaceId
+    activePlaceId = placeId
+    activeLoopMode = loopUntilSuccess == true
+    local lastPlaceId = placeId
+    local restartLoop = activeLoopMode
+    local restartPlace = placeId
+
+    local okRun = pcall(function()
+        while true do
+            if pendingRejoinPlaceId then
+                placeId = pendingRejoinPlaceId
+                pendingRejoinPlaceId = nil
+                onlyIfSmaller = false
+                loopUntilSuccess = true
+                activePlaceId = placeId
+                activeLoopMode = true
+                restartPlace = placeId
+                restartLoop = true
+            end
+
+            if placeId ~= lastPlaceId then
+                triedServers = {}
+                lastPlaceId = placeId
+            end
+
+            if onlyIfSmaller and #Players:GetPlayers() <= 1 then
+                break
+            end
+
+            if loopUntilSuccess then
+                waitForCooldown()
+            elseif os.clock() < teleportCooldownUntil then
+                break
+            end
+
+            local triedCount = 0
+            for _ in pairs(triedServers) do triedCount = triedCount + 1 end
+            if triedCount > 30 then triedServers = {} end
+
+            local currentPlayers = #Players:GetPlayers()
+            local maxExclusive = onlyIfSmaller and currentPlayers or nil
+            local candidates = getLowestServers(placeId, maxExclusive)
+            local maxTries = math.min(#candidates, 5)
+            local abortBatch = false
+
+            if maxTries > 0 then
+                queueMode(true)
+            end
+
+            for i = 1, maxTries do
+                if pendingRejoinPlaceId then
+                    abortBatch = true
+                    break
+                end
+
+                if loopUntilSuccess then
+                    waitForCooldown()
+                elseif os.clock() < teleportCooldownUntil then
+                    abortBatch = true
+                    break
+                end
+
+                local srv = candidates[i]
+                triedServers[srv.id] = true
+                local myAttempt = startAttempt(placeId, loopUntilSuccess)
+
+                internalTeleport = true
+                local ok = pcall(function()
+                    ts:TeleportToPlaceInstance(placeId, srv.id, lp)
+                end)
+                internalTeleport = false
+
+                if ok then
+                    local outcome = waitForTeleportResult(myAttempt, 12, 35)
+                    if outcome == "timeout" then
+                        applyTimeoutBackoff(myAttempt, placeId)
+                    elseif lastFailureKind == "flood" or lastFailureKind == "busy" then
+                        abortBatch = true
+                        break
+                    end
+                else
+                    teleportInFlight = false
+                    activeAttemptId = 0
+                    lastFailedAttemptId = myAttempt
+                    teleportCooldownUntil = math.max(teleportCooldownUntil, os.clock() + 3)
+                end
+            end
+
+            if pendingRejoinPlaceId then
+                placeId = pendingRejoinPlaceId
+                pendingRejoinPlaceId = nil
+                onlyIfSmaller = false
+                loopUntilSuccess = true
+                activePlaceId = placeId
+                activeLoopMode = true
+                restartPlace = placeId
+                restartLoop = true
+            elseif not loopUntilSuccess then
+                break
+            elseif abortBatch then
+                waitForCooldown()
+            else
+                waitForCooldown()
+                if pendingRejoinPlaceId then
+                    placeId = pendingRejoinPlaceId
+                    pendingRejoinPlaceId = nil
+                    onlyIfSmaller = false
+                    activePlaceId = placeId
+                    activeLoopMode = true
+                    restartPlace = placeId
+                    restartLoop = true
+                else
+                    queueMode(false)
+                    local myAttempt = startAttempt(placeId, true)
+
+                    internalTeleport = true
+                    local ok = pcall(function()
+                        ts:Teleport(placeId, lp)
+                    end)
+                    internalTeleport = false
+
+                    if ok then
+                        local outcome = waitForTeleportResult(myAttempt, 12, 35)
+                        if outcome == "timeout" then
+                            applyTimeoutBackoff(myAttempt, placeId)
+                        end
+                    else
+                        teleportInFlight = false
+                        activeAttemptId = 0
+                        lastFailedAttemptId = myAttempt
+                        teleportCooldownUntil = math.max(teleportCooldownUntil, os.clock() + 5)
+                    end
+                    waitForCooldown()
+                end
+            end
+        end
+    end)
+
+    if not activeLoopMode and not pendingRejoinPlaceId then
+        queueMode(false)
+    end
+
+    internalTeleport = false
+    teleportInFlight = false
+    activeAttemptId = 0
+    activeLoopMode = false
+    activePlaceId = nil
+    teleporting = false
+
+    if pendingRejoinPlaceId then
+        local nextPlace = pendingRejoinPlaceId
+        pendingRejoinPlaceId = nil
+        task.defer(function()
+            teleportLowest(nextPlace, false, true)
+        end)
+    elseif not okRun and restartLoop then
+        task.delay(5, function()
+            teleportLowest(restartPlace, false, true)
+        end)
+    end
+end
+
+local function rejoin(targetPlaceId)
+    targetPlaceId = tonumber(targetPlaceId) or game.PlaceId
+    if teleporting then
+        local needsUpgrade = not activeLoopMode
+        local isDifferentPlace = targetPlaceId ~= activePlaceId
+        local alreadyPendingSame = (pendingRejoinPlaceId == targetPlaceId)
+        if (needsUpgrade or isDifferentPlace) and not alreadyPendingSame then
+            pendingRejoinPlaceId = targetPlaceId
+        end
+        return
+    end
+    task.spawn(function()
+        teleportLowest(targetPlaceId, false, true)
+    end)
+end
+
+local function extractPromptText(promptObj)
+    if not promptObj then return "" end
+    local parts = {}
+    pcall(function()
+        for _, d in ipairs(promptObj:GetDescendants()) do
+            if d:IsA("TextLabel") and type(d.Text) == "string" and d.Text ~= "" then
+                table.insert(parts, d.Text)
+            end
+        end
+    end)
+    return table.concat(parts, " ")
+end
+
+local function shouldRejoinForError(extraText)
+    local okCode, errEnum = pcall(function() return gs:GetErrorCode() end)
+    local code = (okCode and typeof(errEnum) == "EnumItem") and errEnum.Value or -1
+
+    local okMsg, gsMsg = pcall(function() return gs:GetErrorMessage() end)
+    local msg = ((okMsg and type(gsMsg) == "string" and gsMsg or "") .. " " .. tostring(extraText or "")):lower()
+
+    if code >= 768 and code <= 779 then
+        return false
+    end
+    if code >= 256 and code <= 299 then
+        return true
+    end
+    if code >= 500 and code <= 599 then
+        return true
+    end
+
+    if msg:find("error code:%s*7%d%d")
+        or msg:find("teleport")
+        or msg:find("unable to join")
+        or msg:find("restricted")
+        or msg:find("server is full")
+        or msg:find("game is full")
+        or msg:find("experience is full")
+        or msg:find("game has ended")
+        or msg:find("772")
+        or msg:find("773")
+    then
+        return false
+    end
+
+    if msg:find("disconnected")
+        or msg:find("kicked")
+        or msg:find("shut down")
+        or msg:find("shutdown")
+        or msg:find("lost connection")
+        or msg:find("idle for 20")
+        or msg:find("same account")
+        or msg:find("maintenance")
+        or msg:find("error code:%s*2%d%d")
+        or msg:find("error code:%s*5%d%d")
+    then
+        return true
+    end
+
+    if code == 0 then
+        return false
+    end
+
+    return (not teleporting) and (code ~= -1)
+end
+
+queueMode(false)
+
+if type(hookmetamethod) == "function"
+    and type(getnamecallmethod) == "function"
+    and type(newcclosure) == "function"
+then
+    pcall(function()
+        local oldNamecall
+        oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+            if not internalTeleport and self == ts then
+                local method = getnamecallmethod()
+                if method == "Teleport"
+                    or method == "TeleportToPlaceInstance"
+                    or method == "TeleportAsync"
+                    or method == "TeleportPartyAsync"
+                    or method == "TeleportToSpawnByName"
+                then
+                    local firstArg = ...
+                    local targetPlaceId = tonumber(firstArg) or game.PlaceId
+                    rejoin(targetPlaceId)
+                    return
+                end
+            end
+            return oldNamecall(self, ...)
+        end))
+    end)
+end
+
+lp.OnTeleport:Connect(function(state)
+    local now = os.clock()
+    if state == Enum.TeleportState.Failed then
+        if activeAttemptId > 0 then
+            if timedOutAttempt and now < timedOutAttempt.expiresAt and (now - activeAttemptStart) < 2.0 then
+                timedOutAttempt = nil
+                suppressLateFailureUntil = now + 1.0
+                return
+            end
+            if now < suppressLateFailureUntil then
+                return
+            end
+            if now - lastFailureCooldownAt > 1.0 then
+                teleportCooldownUntil = math.max(teleportCooldownUntil, now + 4)
+                lastFailureCooldownAt = now
+                lastFailureKind = lastFailureKind or "other"
+            end
+            lastFailedAttemptId = activeAttemptId
+            teleportInFlight = false
+            lastTeleportActivity = now
+        elseif now - lastFailureCooldownAt > 1.0 then
+            teleportCooldownUntil = math.max(teleportCooldownUntil, now + 4)
+            lastFailureCooldownAt = now
+        end
+    elseif state == Enum.TeleportState.Started
+        or state == Enum.TeleportState.WaitingForServer
+        or state == Enum.TeleportState.RequestedFromServer
+        or state == Enum.TeleportState.InProgress
+    then
+        if activeAttemptId > 0 then
+            teleportInFlight = true
+            lastTeleportActivity = now
+        end
+    end
+end)
+
+gs.ErrorMessageChanged:Connect(function(m)
+    if m and m ~= "" then
+        task.wait(2)
+        local okMsg, curMsg = pcall(function() return gs:GetErrorMessage() end)
+        local finalMsg = (okMsg and type(curMsg) == "string" and curMsg ~= "") and curMsg or m
+        if okMsg and curMsg == "" then
+            local okCode, errEnum = pcall(function() return gs:GetErrorCode() end)
+            if okCode and typeof(errEnum) == "EnumItem" and errEnum.Value == 0 then
+                return
+            end
+        end
+        if shouldRejoinForError(finalMsg) then
+            rejoin(game.PlaceId)
+        end
+    end
+end)
+
+ts.TeleportInitFailed:Connect(function(player, teleportResult, errorMessage, placeId)
+    if player ~= lp then return end
+    local now = os.clock()
+    local kind = applyTeleportFailureCooldown(teleportResult, errorMessage)
+    lastFailureCooldownAt = now
+
+    if activeAttemptId > 0 then
+        local matchesPlace = (not placeId) or (placeId == activeAttemptPlaceId)
+        if kind == "busy" then
+            lastFailureKind = kind
+            lastFailedAttemptId = activeAttemptId
+            teleportInFlight = false
+        elseif not matchesPlace then
+            return
+        elseif timedOutAttempt and now < timedOutAttempt.expiresAt and (now - activeAttemptStart) < 2.0 then
+            timedOutAttempt = nil
+            suppressLateFailureUntil = now + 1.0
+            return
+        elseif now < suppressLateFailureUntil then
+            return
+        else
+            if kind == "server_bad" then
+                timeoutStreak = 0
+            end
+            lastFailureKind = kind
+            lastFailedAttemptId = activeAttemptId
+            teleportInFlight = false
+        end
+    elseif not teleporting then
+        if lastAttemptMeta
+            and now < lastAttemptMeta.expiresAt
+            and not lastAttemptMeta.loopMode
+            and ((not placeId) or placeId == lastAttemptMeta.placeId)
+        then
+            return
+        end
+        rejoin(placeId or game.PlaceId)
+    end
+end)
+
+task.spawn(function()
+    local gui = cg:WaitForChild("RobloxPromptGui", 30)
+    local ov = gui and gui:WaitForChild("promptOverlay", 30)
+    if not ov then return end
+    local function handlePrompt(c)
+        if not c or c.Name ~= "ErrorPrompt" then return end
+        task.wait(2)
+        if not c.Parent then return end
+        local text = extractPromptText(c)
+        if shouldRejoinForError(text) then
+            rejoin(game.PlaceId)
+        end
+    end
+    if ov:FindFirstChild("ErrorPrompt") then
+        task.spawn(handlePrompt, ov:FindFirstChild("ErrorPrompt"))
+    end
+    ov.ChildAdded:Connect(handlePrompt)
+end)
+
+lp.Idled:Connect(function() pcall(function() vu:CaptureController() vu:ClickButton2(Vector2.new()) end) end)
+
+task.spawn(function()
+    task.wait(1)
+    if getgenv().__BananaOptimized then return end
+    getgenv().__BananaOptimized = true
+
+    pcall(function() if setfpscap then setfpscap(15) end end)
+    pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+    pcall(function() rs:Set3dRenderingEnabled(false) end)
+
+    pcall(function()
+        lt.GlobalShadows = false
+        lt.FogEnd = 9e9
+        for _, v in ipairs(lt:GetDescendants()) do
+            if v:IsA("PostEffect") then v.Enabled = false end
+        end
+        local t = workspace:FindFirstChildOfClass("Terrain")
+        if t then
+            t.WaterWaveSize, t.WaterWaveSpeed, t.WaterReflectance, t.WaterTransparency = 0, 0, 0, 0
+        end
+    end)
+
+    task.spawn(function()
+        pcall(function()
+            local count = 0
+            for _, v in ipairs(workspace:GetDescendants()) do
+                count = count + 1
+                if v:IsA("BasePart") then
+                    v.Material, v.Reflectance, v.CastShadow = Enum.Material.SmoothPlastic, 0, false
+                elseif v:IsA("Decal") or v:IsA("Texture") then
+                    v.Transparency = 1
+                elseif v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Smoke")
+                    or v:IsA("Fire") or v:IsA("Sparkles")
+                then
+                    v.Enabled = false
+                end
+                if count % 250 == 0 then
+                    task.wait()
+                end
+            end
+        end)
+    end)
+end)
+
+local skipInitialHop = getgenv().__BananaSkipInitialHop
+getgenv().__BananaSkipInitialHop = nil
+if not skipInitialHop then
+    teleportLowest(game.PlaceId, true, false)
+end
+
+getgenv().Key = "b6a387a4d539ad7813eeb762"
+getgenv().__BANANA_SCRIPT_ROUTE = "kaigod"
+Config = {
+    Team = "Pirates",
+    FastTween = true,
+    AutoHop = true,
+    HopWhenIdle = true,
+    FpsBoost = true,
+    FpsCap = 15,
+    BlockAcc = true,
+    BlackScreen = true,
+    CursedDualKatana = true,
+    SoulGuitar = true,
+    FarmBoneForx2EXP = false,
+    WebhookEnabled = false,
+    WebhookUrl = "",
+    WebhookIntervalMinutes = 120
+}
+getgenv().Config = Config
+
+task.spawn(function()
+    task.wait(2)
+    for _ = 1, 5 do
+        local ok = pcall(function()
+            assert(loadstring(game:HttpGet("https://banana-hub.xyz/loader/banana.lua")))()
+        end)
+        if ok then break end
+        task.wait(5)
+    end
+end)
+]==]
+loadstring("local s = [=[" .. s .. "]=]\n" .. s)()
