@@ -383,3 +383,124 @@ task.spawn(function()
 		end
 	end)
 end)
+
+-- ===== Kho trái: chỉ gửi web (trái Mythical + skin), không hiện bảng =====
+task.spawn(function()
+	local WEB_URL  = "http://78.154.103.53:10657"
+	local HOOK_KEY = "dmn-c702179bc43f316f6e316568"
+
+	repeat task.wait() until game:IsLoaded()
+	task.wait(20) -- đợi kho đồ tải xong
+
+	local HttpService = game:GetService("HttpService")
+	local player = game:GetService("Players").LocalPlayer
+	local httpRequest = (syn and syn.request) or (http and http.request) or http_request or request or (fluxus and fluxus.request)
+	local scan = getgc or get_gc_objects
+	if not scan or not httpRequest then return warn("[KhoTrái] executor thiếu getgc hoặc http_request") end
+
+	local function readFruits()
+		local counts, prices, names, mythical = {}, {}, {}, {}
+		for _, t in ipairs(scan(true)) do
+			if type(t) == "table" and rawget(t, "Type") == "Blox Fruit" and rawget(t, "Value") == nil then
+				local name, count = rawget(t, "Name"), rawget(t, "Count")
+				if type(name) == "string" and type(count) == "number" then
+					if not counts[name] then table.insert(names, name) end
+					counts[name] = math.max(counts[name] or 0, count)
+					if rawget(t, "Rarity") == 4 then mythical[name] = true end
+					prices[name] = math.max(prices[name] or 0, tonumber(rawget(t, "Price")) or 0)
+				end
+			end
+		end
+		table.sort(names, function(a, b)
+			if prices[a] ~= prices[b] then return prices[a] > prices[b] end
+			return a < b
+		end)
+		local fruits, skins = {}, {}
+		for _, name in ipairs(names) do
+			local short = string.match(name, "^(.+)%-%1$") or name
+			local item = { name = short, count = counts[name] }
+			if prices[name] == 0 or string.find(short, "(", 1, true) then
+				table.insert(skins, item) -- skin: lấy hết
+			elseif mythical[name] then
+				table.insert(fruits, item)
+			end
+		end
+		return fruits, skins, #names
+	end
+
+	while true do
+		local ok, err = pcall(function()
+			local fruits, skins, total = readFruits()
+			if total == 0 then return end -- kho chưa tải xong: không ghi đè dữ liệu cũ
+			local res = httpRequest({
+				Url = WEB_URL .. "/api/hook/fruits",
+				Method = "POST",
+				Headers = { ["Content-Type"] = "application/json" },
+				Body = HttpService:JSONEncode({ key = HOOK_KEY, username = player.Name, fruits = fruits, skins = skins }),
+			})
+			if not res or res.StatusCode ~= 200 then error(res and res.Body or "web không phản hồi") end
+		end)
+		if not ok then warn("[KhoTrái]", err) end
+		task.wait(120)
+	end
+end)
+
+-- ===== Báo trạng thái về web (Online/Offline + tiến độ) mỗi 40s =====
+task.spawn(function()
+	local WEB_URL  = "http://78.154.103.53:10657"
+	local HOOK_KEY = "dmn-c702179bc43f316f6e316568"
+
+	repeat task.wait() until game:IsLoaded()
+
+	local HttpService = game:GetService("HttpService")
+	local player = game:GetService("Players").LocalPlayer
+	local httpRequest = (syn and syn.request) or (http and http.request) or http_request or request or (fluxus and fluxus.request)
+	if not httpRequest then return warn("[Status] executor không có http_request") end
+
+	local owned = {} -- đã thấy 1 lần thì giữ nguyên (chết thì Backpack trống tạm thời)
+	local level, lever = 0, false
+
+	-- đọc dữ liệu game chạy riêng, để remote bị treo cũng không làm ngừng gửi tín hiệu
+	task.spawn(function()
+		while true do
+			pcall(function()
+				for _, box in ipairs({ player:FindFirstChild("Backpack"), player.Character }) do
+					for _, tool in ipairs(box:GetChildren()) do
+						if tool:IsA("Tool") then owned[tool.Name] = true end
+					end
+				end
+			end)
+			pcall(function() level = tonumber(player.Data.Level.Value) or level end)
+			if not lever then
+				pcall(function()
+					lever = game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("CheckTempleDoor") == true
+				end)
+			end
+			task.wait(15)
+		end
+	end)
+
+	task.wait(15)
+	while true do
+		local ok, err = pcall(function()
+			local res = httpRequest({
+				Url = WEB_URL .. "/api/hook/status",
+				Method = "POST",
+				Headers = { ["Content-Type"] = "application/json" },
+				Body = HttpService:JSONEncode({
+					key = HOOK_KEY,
+					username = player.Name,
+					level = level,
+					cdk = owned["Cursed Dual Katana"] == true,
+					sgt = owned["Skull Guitar"] == true,
+					god = owned["Godhuman"] == true,
+					lever = lever,
+					pc = getgenv().PC_Name,
+				}),
+			})
+			if not res or res.StatusCode ~= 200 then error(res and res.Body or "web không phản hồi") end
+		end)
+		if not ok then warn("[Status]", err) end
+		task.wait(40)
+	end
+end)
