@@ -1,5 +1,72 @@
 getgenv().PC_Name = getgenv().PC_Name or "DangNhat One"
 
+-- ===== Báo trạng thái về web (Online/Offline + tiến độ) mỗi 40s =====
+task.spawn(function()
+	local WEB_URL  = "http://78.154.103.53:10657"
+	local HOOK_KEY = "dmn-c702179bc43f316f6e316568"
+
+	repeat task.wait() until game:IsLoaded()
+
+	local HttpService = game:GetService("HttpService")
+	local Players = game:GetService("Players")
+	while not Players.LocalPlayer do task.wait(0.5) end -- chạy quá sớm thì LocalPlayer còn nil
+	local player = Players.LocalPlayer
+	local httpRequest = (syn and syn.request) or (http and http.request) or http_request or request or (fluxus and fluxus.request)
+	if not httpRequest then return warn("[Status] executor không có http_request") end
+
+	local owned = {} -- đã thấy 1 lần thì giữ nguyên (chết thì Backpack trống tạm thời)
+	local level, lever = 0, false
+
+	-- đọc dữ liệu game chạy riêng, để remote bị treo cũng không làm ngừng gửi tín hiệu
+	task.spawn(function()
+		while true do
+			pcall(function()
+				for _, box in ipairs({ player:FindFirstChild("Backpack"), player.Character }) do
+					for _, tool in ipairs(box:GetChildren()) do
+						if tool:IsA("Tool") then owned[tool.Name] = true end
+					end
+				end
+			end)
+			pcall(function() level = tonumber(player.Data.Level.Value) or level end)
+			if not lever then
+				pcall(function()
+					lever = game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("CheckTempleDoor") == true
+				end)
+			end
+			task.wait(15)
+		end
+	end)
+
+	local function send()
+		local ok, err = pcall(function()
+			local res = httpRequest({
+				Url = WEB_URL .. "/api/hook/status",
+				Method = "POST",
+				Headers = { ["Content-Type"] = "application/json" },
+				Body = HttpService:JSONEncode({
+					key = HOOK_KEY,
+					username = player.Name,
+					level = level,
+					cdk = owned["Cursed Dual Katana"] == true,
+					sgt = owned["Skull Guitar"] == true,
+					god = owned["Godhuman"] == true,
+					lever = lever,
+					pc = getgenv().PC_Name,
+				}),
+			})
+			if not res or res.StatusCode ~= 200 then error(res and res.Body or "web không phản hồi") end
+		end)
+		if ok then print("[Status] đã gửi online:", player.Name) else warn("[Status] gửi lỗi:", err) end
+	end
+
+	task.wait(15)
+	while true do
+		task.spawn(send) -- gửi ở luồng riêng: request bị treo cũng không làm đứng vòng lặp
+		task.wait(40)
+	end
+end)
+
+
 getgenv().Configs = {
     ["Key"] = "TRAU_PREMIUM_C23E45E74D6A79015DD41575B13DA1EF2855A0688BE7B810"; -- Để trống để dùng key đã lưu hoặc nhập qua UI
     ["Quest"] = {
@@ -465,65 +532,5 @@ task.spawn(function()
 		end)
 		if not ok then warn("[KhoTrái]", err) end
 		task.wait(120)
-	end
-end)
-
--- ===== Báo trạng thái về web (Online/Offline + tiến độ) mỗi 40s =====
-task.spawn(function()
-	local WEB_URL  = "http://78.154.103.53:10657"
-	local HOOK_KEY = "dmn-c702179bc43f316f6e316568"
-
-	repeat task.wait() until game:IsLoaded()
-
-	local HttpService = game:GetService("HttpService")
-	local player = game:GetService("Players").LocalPlayer
-	local httpRequest = (syn and syn.request) or (http and http.request) or http_request or request or (fluxus and fluxus.request)
-	if not httpRequest then return warn("[Status] executor không có http_request") end
-
-	local owned = {} -- đã thấy 1 lần thì giữ nguyên (chết thì Backpack trống tạm thời)
-	local level, lever = 0, false
-
-	-- đọc dữ liệu game chạy riêng, để remote bị treo cũng không làm ngừng gửi tín hiệu
-	task.spawn(function()
-		while true do
-			pcall(function()
-				for _, box in ipairs({ player:FindFirstChild("Backpack"), player.Character }) do
-					for _, tool in ipairs(box:GetChildren()) do
-						if tool:IsA("Tool") then owned[tool.Name] = true end
-					end
-				end
-			end)
-			pcall(function() level = tonumber(player.Data.Level.Value) or level end)
-			if not lever then
-				pcall(function()
-					lever = game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("CheckTempleDoor") == true
-				end)
-			end
-			task.wait(15)
-		end
-	end)
-
-	task.wait(15)
-	while true do
-		local ok, err = pcall(function()
-			local res = httpRequest({
-				Url = WEB_URL .. "/api/hook/status",
-				Method = "POST",
-				Headers = { ["Content-Type"] = "application/json" },
-				Body = HttpService:JSONEncode({
-					key = HOOK_KEY,
-					username = player.Name,
-					level = level,
-					cdk = owned["Cursed Dual Katana"] == true,
-					sgt = owned["Skull Guitar"] == true,
-					god = owned["Godhuman"] == true,
-					lever = lever,
-					pc = getgenv().PC_Name,
-				}),
-			})
-			if not res or res.StatusCode ~= 200 then error(res and res.Body or "web không phản hồi") end
-		end)
-		if not ok then warn("[Status]", err) end
-		task.wait(40)
 	end
 end)
