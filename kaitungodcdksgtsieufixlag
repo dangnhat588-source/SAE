@@ -261,10 +261,33 @@ task.spawn(function()
 	end)
 end)
 
+-- ===== Load realkid: đợi game, tải lại nếu lỗi, in lỗi ra console =====
 task.spawn(function()
-	pcall(function()
-		loadstring(game:HttpGet("https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/kaitun.lua"))()
-	end)
+	local URL = "https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/kaitun.lua"
+
+	if not game:IsLoaded() then game.Loaded:Wait() end
+	local plr = game:GetService("Players").LocalPlayer
+	plr:WaitForChild("PlayerGui")
+	plr:WaitForChild("Data", 60)
+	task.wait(5) -- tránh tải cùng lúc với script kia
+
+	local fn
+	for i = 1, 10 do
+		local ok, src = pcall(function() return game:HttpGet(URL) end)
+		if ok and type(src) == "string" and #src > 0 then
+			local f, err = loadstring(src)
+			if f then fn = f break end
+			warn("[realkid] lần " .. i .. " lỗi biên dịch:", err, string.sub(src, 1, 100))
+		else
+			warn("[realkid] lần " .. i .. " tải lỗi:", src)
+		end
+		task.wait(math.min(5 * i, 30))
+	end
+	if not fn then return warn("[realkid] tải thất bại sau 10 lần") end
+
+	-- chỉ chạy 1 lần để không bị chạy chồng
+	local ok, err = xpcall(fn, debug.traceback)
+	if ok then print("[realkid] đã chạy") else warn("[realkid] lỗi khi chạy:", err) end
 end)
 
 -- ===== Auto God: báo web khi acc đủ CDK + SGT + Godhuman + gạt cần + level =====
