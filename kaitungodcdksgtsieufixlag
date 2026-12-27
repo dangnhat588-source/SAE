@@ -211,7 +211,7 @@ gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 pcall(function() gui.OnTopOfCoreBlur = true end)
 gui.Parent = parent
 
--- ===== FPS Boost (luôn bật), khóa cam nhìn lên trời (luôn bật), nút Render 3D =====
+-- ===== FPS Boost (luôn bật), nút Render 3D =====
 do
 	local function boost(obj)
 		if obj:IsA("MeshPart") then
@@ -229,17 +229,6 @@ do
 				pcall(boost, obj)
 				if i % 500 == 0 then task.wait() end
 			end
-		end
-	end)
-
-	-- Khóa cam tại chỗ, nhìn thẳng lên trời
-	local lockPos = nil
-	RunService:BindToRenderStep("KhoaCam", Enum.RenderPriority.Last.Value, function()
-		local cam = Workspace.CurrentCamera
-		if cam then
-			lockPos = lockPos or cam.CFrame.Position
-			cam.CameraType = Enum.CameraType.Scriptable
-			cam.CFrame = CFrame.new(lockPos) * CFrame.Angles(math.rad(90), 0, 0)
 		end
 	end)
 
