@@ -31,6 +31,8 @@ getgenv().Configs = {
     };
 };
 
+local FPS_LIMIT = tonumber(getgenv().Configs["FPS Limit"]) or 10
+
 local MAX_PLAYERS, MAX_SANE_PING, PING_SAMPLES = 12, 3000, 5
 local BLACKLIST_URL = "https://raw.githubusercontent.com/dangnhat588-source/TOOL-REJOIN-/refs/heads/main/nhinconcac"
 local OFFSET_Y = 40
@@ -138,7 +140,38 @@ Lighting.EnvironmentSpecularScale = 0
 local oldGray = Lighting:FindFirstChild("FullMapGrayscale")
 if oldGray then oldGray:Destroy() end
 
+-- Đồ họa thấp nhất
+pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+
+-- Tắt hiệu ứng hậu kỳ (kể cả cái game thêm sau)
+local function disableEffect(e)
+	if e:IsA("BloomEffect") or e:IsA("BlurEffect") or e:IsA("SunRaysEffect") or e:IsA("DepthOfFieldEffect") then
+		e.Enabled = false
+	end
+end
+for _, e in ipairs(Lighting:GetDescendants()) do disableEffect(e) end
+Lighting.DescendantAdded:Connect(disableEffect)
+
+-- Giảm hiệu ứng nước
+pcall(function()
+	local terrain = Workspace.Terrain
+	terrain.WaterWaveSize = 0
+	terrain.WaterWaveSpeed = 0
+	terrain.WaterReflectance = 0
+end)
+
+-- Không đụng vào nhân vật người chơi
+local function isCharacter(obj)
+	local model = obj:FindFirstAncestorOfClass("Model")
+	while model do
+		if Players:GetPlayerFromCharacter(model) then return true end
+		model = model:FindFirstAncestorOfClass("Model")
+	end
+	return false
+end
+
 local function optimizeObject(obj)
+	if isCharacter(obj) then return end
 	if obj:IsA("BasePart") then
 		obj.Material = Enum.Material.Plastic
 		obj.Reflectance = 0
@@ -147,6 +180,10 @@ local function optimizeObject(obj)
 		or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles")
 		or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
 		obj.Enabled = false
+	elseif obj:IsA("Decal") then -- gồm cả Texture
+		obj.Transparency = 1
+	elseif obj:IsA("Explosion") then
+		obj.Visible = false
 	end
 end
 
@@ -179,6 +216,65 @@ gui.Name, gui.ResetOnSpawn, gui.IgnoreGuiInset, gui.DisplayOrder = "InfoHUD", fa
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 pcall(function() gui.OnTopOfCoreBlur = true end)
 gui.Parent = parent
+
+-- ===== FPS Boost (luôn bật), nút Render 3D =====
+do
+	local function boost(obj)
+		if isCharacter(obj) then return end
+		if obj:IsA("MeshPart") then
+			obj.TextureID = ""
+		elseif obj:IsA("SpecialMesh") then
+			obj.TextureId = ""
+		elseif obj:IsA("SurfaceAppearance") or obj:IsA("Clouds") or obj:IsA("Atmosphere") then
+			obj:Destroy()
+		end
+	end
+	task.spawn(function()
+		Workspace.DescendantAdded:Connect(function(obj) pcall(boost, obj) end)
+		for _, root in ipairs({ Workspace, Lighting }) do
+			for i, obj in ipairs(root:GetDescendants()) do
+				pcall(boost, obj)
+				if i % 500 == 0 then task.wait() end
+			end
+		end
+	end)
+
+	local button = Instance.new("TextButton", gui)
+	button.AnchorPoint = Vector2.new(1, 0.5)
+	button.Position = UDim2.new(1, -12, 0.5, 0)
+	button.Size = UDim2.fromOffset(140, 32)
+	button.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
+	button.BorderSizePixel = 0
+	button.Font, button.TextSize, button.TextColor3 = Enum.Font.GothamBold, 13, Color3.new(1, 1, 1)
+	button.Text = "Tắt 3D: BẬT"
+	Instance.new("UICorner", button).CornerRadius = UDim.new(0, 6)
+
+	-- Gỡ khóa cam còn sót từ bản chạy trước
+	pcall(function() RunService:UnbindFromRenderStep("KhoaCam") end)
+	pcall(function() RunService:UnbindFromRenderStep("FpsLockCamera") end)
+	pcall(function()
+		local cam = Workspace.CurrentCamera
+		cam.CameraType = Enum.CameraType.Custom
+		local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+		if hum then cam.CameraSubject = hum end
+	end)
+
+	-- Giữ 3D đúng theo nút, kể cả khi script khác tự tắt
+	local rendering = false -- mặc định tắt 3D
+	task.spawn(function()
+		while gui.Parent do
+			pcall(function() RunService:Set3dRenderingEnabled(rendering) end)
+			task.wait(1)
+		end
+	end)
+	button.Activated:Connect(function()
+		local wanted = not rendering
+		if pcall(function() RunService:Set3dRenderingEnabled(wanted) end) then
+			rendering = wanted
+			button.Text = rendering and "Tắt 3D: TẮT" or "Tắt 3D: BẬT"
+		end
+	end)
+end
 
 local container = Instance.new("Frame", gui)
 container.BackgroundTransparency = 1
@@ -414,13 +510,15 @@ task.spawn(function()
 	end
 end)
 
+-- Đặt FPS lại mỗi 3 giây vì script khác hoặc game có thể ghi đè
 task.spawn(function()
-	task.wait(10)
-	pcall(function()
-		if setfpscap then
-			setfpscap(10)
-		end
-	end)
+	local setCap = setfpscap or set_fps_cap
+	if not setCap then return warn("[FPS] executor không có setfpscap") end
+	while true do
+		local ok, err = pcall(setCap, FPS_LIMIT)
+		if not ok then warn("[FPS] đặt FPS lỗi:", err) end
+		task.wait(3)
+	end
 end)
 
 -- ===== Kho trái: chỉ gửi web (trái Mythical + skin), không hiện bảng =====
