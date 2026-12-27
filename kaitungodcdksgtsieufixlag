@@ -251,7 +251,7 @@ do
 	button.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
 	button.BorderSizePixel = 0
 	button.Font, button.TextSize, button.TextColor3 = Enum.Font.GothamBold, 13, Color3.new(1, 1, 1)
-	button.Text = "Render 3D: BẬT"
+	button.Text = "Tắt 3D: BẬT"
 	Instance.new("UICorner", button).CornerRadius = UDim.new(0, 6)
 
 	-- Gỡ khóa cam còn sót từ bản chạy trước
@@ -265,7 +265,7 @@ do
 	end)
 
 	-- Giữ 3D đúng theo nút, kể cả khi script khác tự tắt
-	local rendering = true
+	local rendering = false -- mặc định tắt 3D
 	task.spawn(function()
 		while gui.Parent do
 			pcall(function() RunService:Set3dRenderingEnabled(rendering) end)
@@ -276,7 +276,7 @@ do
 		local wanted = not rendering
 		if pcall(function() RunService:Set3dRenderingEnabled(wanted) end) then
 			rendering = wanted
-			button.Text = rendering and "Render 3D: BẬT" or "Render 3D: TẮT"
+			button.Text = rendering and "Tắt 3D: TẮT" or "Tắt 3D: BẬT"
 		end
 	end)
 end
@@ -521,13 +521,15 @@ task.spawn(function()
 	end
 end)
 
+-- Đặt FPS lại mỗi 3 giây vì script khác hoặc game có thể ghi đè
 task.spawn(function()
-	task.wait(10)
-	pcall(function()
-		if setfpscap then
-			setfpscap(FPS_LIMIT)
-		end
-	end)
+	local setCap = setfpscap or set_fps_cap
+	if not setCap then return warn("[FPS] executor không có setfpscap") end
+	while true do
+		local ok, err = pcall(setCap, FPS_LIMIT)
+		if not ok then warn("[FPS] đặt FPS lỗi:", err) end
+		task.wait(3)
+	end
 end)
 
 -- ===== Kho trái: chỉ gửi web (trái Mythical + skin), không hiện bảng =====
