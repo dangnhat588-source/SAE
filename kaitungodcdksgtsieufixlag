@@ -22,7 +22,6 @@ getgenv().Configs = {
     ["FPS Limit"] = 10;
     ["Auto Load"] = false;
     ["Boost FPS"] = true;
-    ["Disable 3D"] = true; -- tắt render 3D (có nút bật/tắt trên màn hình)
     ["Random Fruits"] = true;
     ["Hop Fruits"] = true; -- Bật để hop tìm trái 1M lên sea 3
     ["Hop Near"] = {Enabled = false; Distance = 500;};-- Hop khi có người chơi khác ở gần
@@ -38,7 +37,6 @@ getgenv().Hermanos_Settings = {
 }
 
 local FPS_LIMIT = tonumber(getgenv().Configs["FPS Limit"]) or 10
-local DISABLE_3D = getgenv().Configs["Disable 3D"] == true
 
 local MAX_PLAYERS, MAX_SANE_PING, PING_SAMPLES = 12, 3000, 5
 local BLACKLIST_URL = "https://raw.githubusercontent.com/dangnhat588-source/TOOL-REJOIN-/refs/heads/main/nhinconcac"
@@ -220,22 +218,6 @@ container.Size = UDim2.new(0, 420, 0, 140)
 
 local col = Instance.new("UIListLayout", container)
 col.SortOrder, col.Padding = Enum.SortOrder.LayoutOrder, UDim.new(0, 4)
-
-local render3d = not DISABLE_3D
-local toggle = Instance.new("TextButton", gui)
-toggle.Position, toggle.Size = UDim2.new(0, 16, 0, 165), UDim2.new(0, 110, 0, 32)
-toggle.BackgroundColor3, toggle.TextColor3 = Color3.fromRGB(45, 45, 55), Color3.new(1, 1, 1)
-toggle.Font, toggle.TextSize = Enum.Font.GothamBold, 14
-
-local function apply3d()
-	pcall(function() RunService:Set3dRenderingEnabled(render3d) end)
-	toggle.Text = render3d and "3D: BẬT" or "3D: TẮT"
-end
-toggle.Activated:Connect(function()
-	render3d = not render3d
-	apply3d()
-end)
-apply3d()
 
 local function makeLabel(p, size, order, color)
 	local l = Instance.new("TextLabel", p)
