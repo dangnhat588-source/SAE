@@ -290,6 +290,26 @@ task.spawn(function()
 	if ok then print("[realkid] đã chạy") else warn("[realkid] lỗi khi chạy:", err) end
 end)
 
+-- ===== Đọc kiếm/súng trong kho bằng getgc (giống check trái, không cần trang bị) =====
+local weaponCache, weaponCacheAt = {}, 0
+local function readWeapons()
+	local scan = getgc or get_gc_objects
+	if not scan then return {} end
+	if os.clock() - weaponCacheAt < 10 then return weaponCache end
+	local found = {}
+	for _, t in ipairs(scan(true)) do
+		if type(t) == "table" then
+			local kind, name = rawget(t, "Type"), rawget(t, "Name")
+			if (kind == "Sword" or kind == "Gun") and type(name) == "string" and rawget(t, "Value") == nil
+				and (type(rawget(t, "Mastery")) == "number" or type(rawget(t, "Count")) == "number") then
+				found[name] = true
+			end
+		end
+	end
+	weaponCache, weaponCacheAt = found, os.clock()
+	return found
+end
+
 -- ===== Auto God: báo web khi acc đủ CDK + SGT + Godhuman + gạt cần + level =====
 task.spawn(function()
 	local WEB_URL  = "http://78.154.103.53:10657"   -- địa chỉ web của bạn
@@ -324,17 +344,10 @@ task.spawn(function()
 
 	local httpRequest = (syn and syn.request) or (http and http.request) or http_request or request or (fluxus and fluxus.request)
 
-	-- Nạp item vào người trước khi check, rồi đợi 10s cho load xong
-	local function loadItems()
-	    for _, name in ipairs({ "Skull Guitar", "Cursed Dual Katana" }) do
-	        pcall(function() CommF:InvokeServer("LoadItem", name, nil) end)
-	    end
-	    task.wait(10)
-	end
-
-	-- Lấy tên item đang có trong Backpack (sau LoadItem) + đang cầm trên tay
+	-- Kiếm/súng đọc từ kho (getgc); Godhuman là võ nên vẫn check Backpack/đang cầm
 	local function collectOwned()
 	    local owned = {}
+	    for name in pairs(readWeapons()) do owned[name] = true end
 	    for _, container in ipairs({ player:FindFirstChild("Backpack"), player.Character }) do
 	        if container then
 	            for _, tool in ipairs(container:GetChildren()) do
@@ -372,7 +385,6 @@ task.spawn(function()
 	end
 
 	while true do
-	    loadItems()
 	    local owned = collectOwned()
 	    local missing = {}
 	    for label, itemName in pairs(REQUIRED) do
@@ -492,6 +504,9 @@ task.spawn(function()
 						if tool:IsA("Tool") then owned[tool.Name] = true end
 					end
 				end
+			end)
+			pcall(function()
+				for name in pairs(readWeapons()) do owned[name] = true end
 			end)
 			pcall(function() level = tonumber(player.Data.Level.Value) or level end)
 			if not lever then
