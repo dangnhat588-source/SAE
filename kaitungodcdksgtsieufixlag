@@ -211,27 +211,8 @@ gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 pcall(function() gui.OnTopOfCoreBlur = true end)
 gui.Parent = parent
 
--- ===== Nút FPS Boost / Khóa camera / Render 3D =====
+-- ===== FPS Boost (luôn bật), khóa cam nhìn lên trời (luôn bật), nút Render 3D =====
 do
-	local panel = Instance.new("Frame", gui)
-	panel.BackgroundTransparency = 1
-	panel.AnchorPoint = Vector2.new(1, 0.5)
-	panel.Position = UDim2.new(1, -12, 0.5, 0)
-	panel.Size = UDim2.fromOffset(140, 108)
-	Instance.new("UIListLayout", panel).Padding = UDim.new(0, 6)
-
-	local function button(label)
-		local b = Instance.new("TextButton", panel)
-		b.Size = UDim2.new(1, 0, 0, 32)
-		b.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
-		b.BorderSizePixel = 0
-		b.Font, b.TextSize, b.TextColor3 = Enum.Font.GothamBold, 13, Color3.new(1, 1, 1)
-		b.Text = label
-		Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-		return b
-	end
-
-	-- FPS Boost: bỏ thêm texture mesh, SurfaceAppearance, mây (muốn hoàn lại phải vào lại game)
 	local function boost(obj)
 		if obj:IsA("MeshPart") then
 			obj.TextureID = ""
@@ -241,13 +222,7 @@ do
 			obj:Destroy()
 		end
 	end
-
-	local boostButton = button("FPS Boost: TẮT")
-	local boosted = false
-	boostButton.Activated:Connect(function()
-		if boosted then return end
-		boosted = true
-		boostButton.Text = "FPS Boost: BẬT"
+	task.spawn(function()
 		Workspace.DescendantAdded:Connect(function(obj) pcall(boost, obj) end)
 		for _, root in ipairs({ Workspace, Lighting }) do
 			for i, obj in ipairs(root:GetDescendants()) do
@@ -257,73 +232,35 @@ do
 		end
 	end)
 
-	local camButton = button("Khóa cam: TẮT")
-	local lockedCFrame = nil
-	camButton.Activated:Connect(function()
+	-- Khóa cam tại chỗ, nhìn thẳng lên trời
+	local lockPos = nil
+	RunService:BindToRenderStep("KhoaCam", Enum.RenderPriority.Last.Value, function()
 		local cam = Workspace.CurrentCamera
-		if lockedCFrame then
-			lockedCFrame = nil
-			cam.CameraType = Enum.CameraType.Custom
-		else
-			lockedCFrame = CFrame.new(cam.CFrame.Position) * CFrame.Angles(math.rad(90), 0, 0) -- nhìn thẳng lên trời
-		end
-		camButton.Text = lockedCFrame and "Khóa cam: BẬT" or "Khóa cam: TẮT"
-	end)
-	RunService.RenderStepped:Connect(function()
-		if lockedCFrame then
-			local cam = Workspace.CurrentCamera
+		if cam then
+			lockPos = lockPos or cam.CFrame.Position
 			cam.CameraType = Enum.CameraType.Scriptable
-			cam.CFrame = lockedCFrame
+			cam.CFrame = CFrame.new(lockPos) * CFrame.Angles(math.rad(90), 0, 0)
 		end
 	end)
 
-	local renderButton = button("Render 3D: BẬT")
+	local button = Instance.new("TextButton", gui)
+	button.AnchorPoint = Vector2.new(1, 0.5)
+	button.Position = UDim2.new(1, -12, 0.5, 0)
+	button.Size = UDim2.fromOffset(140, 32)
+	button.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
+	button.BorderSizePixel = 0
+	button.Font, button.TextSize, button.TextColor3 = Enum.Font.GothamBold, 13, Color3.new(1, 1, 1)
+	button.Text = "Render 3D: BẬT"
+	Instance.new("UICorner", button).CornerRadius = UDim.new(0, 6)
+
 	local rendering = true
-	renderButton.Activated:Connect(function()
+	button.Activated:Connect(function()
 		local wanted = not rendering
 		if pcall(function() RunService:Set3dRenderingEnabled(wanted) end) then
 			rendering = wanted
-			renderButton.Text = rendering and "Render 3D: BẬT" or "Render 3D: TẮT"
+			button.Text = rendering and "Render 3D: BẬT" or "Render 3D: TẮT"
 		end
 	end)
-end
-
--- ===== FPS boost: khóa camera nhìn lên trời để ít phải render =====
-do
-	local LOCK_NAME = "FpsLockCamera"
-	local skyPos = Vector3.new(0, 10000, 0)
-	local skyCFrame = CFrame.lookAt(skyPos, skyPos + Vector3.new(0, 1, 0.001))
-	local locked = false
-
-	local button = Instance.new("TextButton")
-	button.Size = UDim2.fromOffset(150, 32)
-	button.Position = UDim2.fromOffset(16, 170)
-	button.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
-	button.BorderSizePixel = 0
-	button.Font = Enum.Font.GothamBold
-	button.TextSize = 14
-	button.TextColor3 = Color3.new(1, 1, 1)
-	button.Parent = gui
-
-	local function setLock(on)
-		locked = on
-		button.Text = "Lock Cam: " .. (on and "BẬT" or "TẮT")
-		RunService:UnbindFromRenderStep(LOCK_NAME)
-		if on then
-			RunService:BindToRenderStep(LOCK_NAME, Enum.RenderPriority.Last.Value, function()
-				local cam = workspace.CurrentCamera
-				if cam then
-					cam.CameraType = Enum.CameraType.Scriptable
-					cam.CFrame = skyCFrame
-				end
-			end)
-		elseif workspace.CurrentCamera then
-			workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
-		end
-	end
-
-	button.Activated:Connect(function() setLock(not locked) end)
-	setLock(true)
 end
 
 local container = Instance.new("Frame", gui)
