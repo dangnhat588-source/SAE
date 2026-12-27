@@ -165,7 +165,18 @@ pcall(function()
 	terrain.WaterReflectance = 0
 end)
 
+-- Không đụng vào nhân vật người chơi
+local function isCharacter(obj)
+	local model = obj:FindFirstAncestorOfClass("Model")
+	while model do
+		if Players:GetPlayerFromCharacter(model) then return true end
+		model = model:FindFirstAncestorOfClass("Model")
+	end
+	return false
+end
+
 local function optimizeObject(obj)
+	if isCharacter(obj) then return end
 	if obj:IsA("BasePart") then
 		obj.Material = Enum.Material.Plastic
 		obj.Reflectance = 0
@@ -214,6 +225,7 @@ gui.Parent = parent
 -- ===== FPS Boost (luôn bật), nút Render 3D =====
 do
 	local function boost(obj)
+		if isCharacter(obj) then return end
 		if obj:IsA("MeshPart") then
 			obj.TextureID = ""
 		elseif obj:IsA("SpecialMesh") then
@@ -242,7 +254,24 @@ do
 	button.Text = "Render 3D: BẬT"
 	Instance.new("UICorner", button).CornerRadius = UDim.new(0, 6)
 
+	-- Gỡ khóa cam còn sót từ bản chạy trước
+	pcall(function() RunService:UnbindFromRenderStep("KhoaCam") end)
+	pcall(function() RunService:UnbindFromRenderStep("FpsLockCamera") end)
+	pcall(function()
+		local cam = Workspace.CurrentCamera
+		cam.CameraType = Enum.CameraType.Custom
+		local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+		if hum then cam.CameraSubject = hum end
+	end)
+
+	-- Giữ 3D đúng theo nút, kể cả khi script khác tự tắt
 	local rendering = true
+	task.spawn(function()
+		while gui.Parent do
+			pcall(function() RunService:Set3dRenderingEnabled(rendering) end)
+			task.wait(1)
+		end
+	end)
 	button.Activated:Connect(function()
 		local wanted = not rendering
 		if pcall(function() RunService:Set3dRenderingEnabled(wanted) end) then
