@@ -140,12 +140,11 @@ Lighting.GlobalShadows = false
 Lighting.EnvironmentDiffuseScale = 0
 Lighting.EnvironmentSpecularScale = 0
 
-local gray = Lighting:FindFirstChild("FullMapGrayscale") or Instance.new("ColorCorrectionEffect", Lighting)
-gray.Name, gray.Saturation, gray.Contrast, gray.Brightness = "FullMapGrayscale", -1, 0, 0
+local oldGray = Lighting:FindFirstChild("FullMapGrayscale")
+if oldGray then oldGray:Destroy() end
 
 local function optimizeObject(obj)
 	if obj:IsA("BasePart") then
-		obj.Color = Color3.fromRGB(128, 128, 128)
 		obj.Material = Enum.Material.Plastic
 		obj.Reflectance = 0
 		obj.CastShadow = false
@@ -156,8 +155,24 @@ local function optimizeObject(obj)
 	end
 end
 
-for _, obj in ipairs(Workspace:GetDescendants()) do optimizeObject(obj) end
-Workspace.DescendantAdded:Connect(function(obj) task.wait(); optimizeObject(obj) end)
+-- Hàng đợi: mỗi frame chỉ xử lý tối đa ~4ms để không giật
+local queue, head = {}, 1
+Workspace.DescendantAdded:Connect(function(obj) table.insert(queue, obj) end)
+for _, obj in ipairs(Workspace:GetDescendants()) do table.insert(queue, obj) end
+
+RunService.Heartbeat:Connect(function()
+	local start = os.clock()
+	while head <= #queue and os.clock() - start < 0.004 do
+		local obj = queue[head]
+		queue[head] = false
+		head += 1
+		pcall(optimizeObject, obj)
+	end
+	if head > #queue and head > 1 then
+		table.clear(queue)
+		head = 1
+	end
+end)
 
 local ok, parent = pcall(function() return (gethui and gethui()) or CoreGui end)
 parent = (ok and parent) or LocalPlayer:WaitForChild("PlayerGui")
