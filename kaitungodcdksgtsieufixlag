@@ -1,53 +1,624 @@
-getgenv().WukongKaitunConfig = {
-    -- ===== Mục tiêu (kaitun làm theo thứ tự này) =====
-    Saber = true,
-    Items = {                     -- false = bỏ qua món đó
-        GodHuman    = true,
-        CDK         = true,       -- Cursed Dual Katana (cần Yama + Tushita)
-        Yama        = true,
-        Tushita     = true,
-        SkullGuitar = true,
-        RaceV3      = true,
-        PullLever   = true,       -- gạt cần Temple of Time (chuẩn bị Race V4)
-        MM          = true,       -- Mirror Fractal + Valkyrie Helm
-    },
+getgenv().PC_Name = getgenv().PC_Name or "DangNhat One"
 
-    -- ===== Fragments / Raid =====
-    Fragments = { Enable = true, Max = 40000 },
-    Raid = {
-        Chip   = "Ice",           -- "Ice", "Flame", "Quake", "Light", "Dark", ...
-        Awaken = false,           -- true = tự awaken trái khi dư fragments
-    },
+getgenv().Configs = {
+    ["Key"] = "TRAU_PREMIUM_C23E45E74D6A79015DD41575B13DA1EF2855A0688BE7B810"; -- Để trống để dùng key đã lưu hoặc nhập qua UI
+    ["Quest"] = {
+        ["Evo Race V1"] = true;
+        ["Evo Race V2"] = true;
+        ["RGB Haki"] = true;
+        ["Pull Lerver"] = true;
+    };
+    GetMelee = true; -- false để bỏ qua mua võ và cày mastery võ
+    Sword = {
+        "Saber";
+        "Yama";
+        "Tushita";
+        "Cursed Dual Katana";
+    };
+    Gun = {
+        "Skull Guitar";
+    };
+    ["Auto Active Race V4"] = true;
+    ["FPS Limit"] = 10;
+    ["Auto Load"] = false;
+    ["Boost FPS"] = true;
+    ["Random Fruits"] = true;
+    ["Hop Fruits"] = true; -- Bật để hop tìm trái 1M lên sea 3
+    ["Hop Near"] = {Enabled = false; Distance = 500;};-- Hop khi có người chơi khác ở gần
+    ["Webhook"] = {
+        ["URL"] = ""; -- Discord webhook URL; để trống để tắt
+        ["Interval"] = 300; -- Gửi báo cáo mỗi 300 giây
+    };
+};
 
-    -- ===== Trái ác quỷ =====
-    Fruit = {
-        BuyInShop = false,        -- true = trái đang ăn không có trong list thì mua ở shop
-        Fruit = { "Dough-Dough", "Buddha-Buddha", "Light-Light" },
-    },
+local FPS_LIMIT = tonumber(getgenv().Configs["FPS Limit"]) or 10
 
-    -- ===== Đổi server =====
-    HopLowPing = false,
-    PingHop = { Threshold = 200, Samples = 3, Interval = 2, JoinGrace = 30, Cooldown = 120 },
-    HopNearr = false,             -- có người đứng gần quá 30 giây thì hop
-    Hop = { ["Hop For Dark Beard ( Skull Guitar )"] = false },
-    AutoLoad = true,              -- sau khi hop tự chạy lại kaitun với config này
+local MAX_PLAYERS, MAX_SANE_PING, PING_SAMPLES = 12, 3000, 5
+local BLACKLIST_URL = "https://raw.githubusercontent.com/dangnhat588-source/TOOL-REJOIN-/refs/heads/main/nhinconcac"
+local OFFSET_Y = 40
+local SCAN_INTERVAL = 60
+local MAX_EMPTY_SCANS = 5
 
-    -- ===== Đánh / camera =====
-    Setup = { AttackYOffset = 15 },
-    LockCamera = false,
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+local Players = game:GetService("Players")
+local StarterGui = game:GetService("StarterGui")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local Stats = game:GetService("Stats")
+local Lighting = game:GetService("Lighting")
+local Workspace = game:GetService("Workspace")
 
-    -- ===== Giảm CPU / RAM =====
-    Fps = { Cap = 10, WatchCap = 30, TravelCap = 30, Render3D = false, Boost = true },
-    WhiteScreen = true,
+local LocalPlayer = Players.LocalPlayer
+local camera = workspace.CurrentCamera
 
-    -- ===== Menu =====
-    UI = {
-        Enabled = true, Opacity = 0.82, Scale = 1, StartMinimized = false,
-        TaskHUD = true, ReduceMotion = false, ToggleKey = "Alt",
-    },
+local noTargetCount = 0
+local stopped = false
 
-    -- ===== Discord =====
-    Webhook = { Url = "" },
-}
+local function getBlacklist()
+	local success, result = pcall(function()
+		return game:HttpGet(BLACKLIST_URL)
+	end)
 
-loadstring(game:HttpGet("https://api.luarmor.net/files/v4/loaders/e085f04ef1d40b0dc2d2eb7246afb7fa.lua"))()
+	local t = {}
+	if success and result then
+		for line in result:gmatch("[^\r\n]+") do
+			local trimmed = line:match("^%s*(.-)%s*$")
+			if trimmed ~= "" then
+				t[trimmed:lower()] = true
+			end
+		end
+	end
+	return t
+end
+
+local function clickCenter()
+	local size = camera.ViewportSize
+	local x, y = size.X / 2, (size.Y / 2) + OFFSET_Y
+	VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
+	task.wait(0.05)
+	VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
+end
+
+local function processTarget(p, blacklist)
+	if p ~= LocalPlayer then
+		local name = p.Name:lower()
+		local dName = p.DisplayName:lower()
+		local id = tostring(p.UserId)
+
+		if blacklist[name] or blacklist[dName] or blacklist[id] then
+			pcall(function()
+				StarterGui:SetCore("PromptBlockPlayer", p)
+			end)
+
+			task.wait(2)
+			clickCenter()
+			task.wait(2)
+			return true
+		end
+	end
+	return false
+end
+
+task.spawn(function()
+	while not stopped do
+		local blacklist = getBlacklist()
+		local foundAny = false
+
+		for _, p in ipairs(Players:GetPlayers()) do
+			if processTarget(p, blacklist) then
+				foundAny = true
+			end
+		end
+
+		if foundAny then
+			noTargetCount = 0
+		else
+			noTargetCount = noTargetCount + 1
+			if noTargetCount >= MAX_EMPTY_SCANS then
+				stopped = true
+				break
+			end
+		end
+
+		task.wait(SCAN_INTERVAL)
+	end
+end)
+
+Players.PlayerAdded:Connect(function(newPlayer)
+	if stopped then return end
+	task.wait(2)
+	local blacklist = getBlacklist()
+	if processTarget(newPlayer, blacklist) then
+		noTargetCount = 0
+	end
+end)
+
+Lighting.GlobalShadows = false
+Lighting.EnvironmentDiffuseScale = 0
+Lighting.EnvironmentSpecularScale = 0
+
+local oldGray = Lighting:FindFirstChild("FullMapGrayscale")
+if oldGray then oldGray:Destroy() end
+
+-- Đồ họa thấp nhất
+pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+
+-- Tắt hiệu ứng hậu kỳ (kể cả cái game thêm sau)
+local function disableEffect(e)
+	if e:IsA("BloomEffect") or e:IsA("BlurEffect") or e:IsA("SunRaysEffect") or e:IsA("DepthOfFieldEffect") then
+		e.Enabled = false
+	end
+end
+for _, e in ipairs(Lighting:GetDescendants()) do disableEffect(e) end
+
+-- Giảm hiệu ứng nước
+pcall(function()
+	local terrain = Workspace.Terrain
+	terrain.WaterWaveSize = 0
+	terrain.WaterWaveSpeed = 0
+	terrain.WaterReflectance = 0
+end)
+
+-- Không đụng vào nhân vật người chơi
+local function isCharacter(obj)
+	local model = obj:FindFirstAncestorOfClass("Model")
+	while model do
+		if Players:GetPlayerFromCharacter(model) then return true end
+		model = model:FindFirstAncestorOfClass("Model")
+	end
+	return false
+end
+
+local function optimizeObject(obj)
+	if isCharacter(obj) then return end
+	if obj:IsA("BasePart") then
+		obj.Material = Enum.Material.Plastic
+		obj.Reflectance = 0
+		obj.CastShadow = false
+		if obj:IsA("MeshPart") then obj.TextureID = "" end
+	elseif obj:IsA("Sound") then
+		obj.Volume = 0
+	elseif obj:IsA("SpecialMesh") then
+		obj.TextureId = ""
+	elseif obj:IsA("SurfaceAppearance") or obj:IsA("Clouds") or obj:IsA("Atmosphere") then
+		obj:Destroy()
+	elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
+		or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles")
+		or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+		obj.Enabled = false
+	elseif obj:IsA("Decal") then -- gồm cả Texture
+		obj.Transparency = 1
+	elseif obj:IsA("Explosion") then
+		obj.Visible = false
+	end
+end
+
+-- Quét đúng 1 lần sau khi game tải xong (chạy lại script cũng không quét lại)
+task.spawn(function()
+	local env = getgenv()
+	if env.FixLagDone then return end
+	env.FixLagDone = true
+	repeat task.wait() until game:IsLoaded()
+	task.wait(15) -- đợi map hiện ra
+	for _, root in ipairs({ Workspace, Lighting }) do
+		for i, obj in ipairs(root:GetDescendants()) do
+			pcall(optimizeObject, obj)
+			if i % 500 == 0 then task.wait() end
+		end
+	end
+end)
+
+-- ===== Tắt âm thanh =====
+pcall(function() UserSettings():GetService("UserGameSettings").MasterVolume = 0 end)
+
+-- ===== Xoá nhân vật người chơi khác (chỉ phía máy mình, giữ nhân vật mình) =====
+local function watchPlayer(p)
+	if p == LocalPlayer then return end
+	local function remove(char)
+		task.wait(1) -- đợi game gắn xong nhân vật rồi mới xoá
+		pcall(function() char:Destroy() end)
+	end
+	p.CharacterAdded:Connect(remove)
+	if p.Character then task.spawn(remove, p.Character) end
+end
+Players.PlayerAdded:Connect(watchPlayer)
+for _, p in ipairs(Players:GetPlayers()) do watchPlayer(p) end
+
+local ok, parent = pcall(function() return (gethui and gethui()) or CoreGui end)
+parent = (ok and parent) or LocalPlayer:WaitForChild("PlayerGui")
+if parent:FindFirstChild("InfoHUD") then parent.InfoHUD:Destroy() end
+if parent:FindFirstChild("FPSLabelGUI") then parent.FPSLabelGUI:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name, gui.ResetOnSpawn, gui.IgnoreGuiInset, gui.DisplayOrder = "InfoHUD", false, true, 2147483647
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+pcall(function() gui.OnTopOfCoreBlur = true end)
+gui.Parent = parent
+
+-- ===== Nút Render 3D =====
+do
+	local button = Instance.new("TextButton", gui)
+	button.AnchorPoint = Vector2.new(1, 0.5)
+	button.Position = UDim2.new(1, -12, 0.5, 0)
+	button.Size = UDim2.fromOffset(140, 32)
+	button.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
+	button.BorderSizePixel = 0
+	button.Font, button.TextSize, button.TextColor3 = Enum.Font.GothamBold, 13, Color3.new(1, 1, 1)
+	button.Text = "Tắt 3D: BẬT"
+	Instance.new("UICorner", button).CornerRadius = UDim.new(0, 6)
+
+	-- Gỡ khóa cam còn sót từ bản chạy trước
+	pcall(function() RunService:UnbindFromRenderStep("KhoaCam") end)
+	pcall(function() RunService:UnbindFromRenderStep("FpsLockCamera") end)
+	pcall(function()
+		local cam = Workspace.CurrentCamera
+		cam.CameraType = Enum.CameraType.Custom
+		local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+		if hum then cam.CameraSubject = hum end
+	end)
+
+	-- Giữ 3D đúng theo nút, kể cả khi script khác tự tắt
+	local rendering = false -- mặc định tắt 3D
+	task.spawn(function()
+		while gui.Parent do
+			pcall(function() RunService:Set3dRenderingEnabled(rendering) end)
+			task.wait(1)
+		end
+	end)
+	button.Activated:Connect(function()
+		local wanted = not rendering
+		if pcall(function() RunService:Set3dRenderingEnabled(wanted) end) then
+			rendering = wanted
+			button.Text = rendering and "Tắt 3D: TẮT" or "Tắt 3D: BẬT"
+		end
+	end)
+end
+
+local container = Instance.new("Frame", gui)
+container.BackgroundTransparency = 1
+container.Position = UDim2.new(0, 16, 0, 14)
+container.Size = UDim2.new(0, 420, 0, 140)
+
+local col = Instance.new("UIListLayout", container)
+col.SortOrder, col.Padding = Enum.SortOrder.LayoutOrder, UDim.new(0, 4)
+
+local function makeLabel(p, size, order, color)
+	local l = Instance.new("TextLabel", p)
+	l.BackgroundTransparency, l.AutomaticSize = 1, Enum.AutomaticSize.XY
+	l.Size, l.LayoutOrder = UDim2.new(0, 0, 0, size + 4), order
+	l.Font, l.TextSize = Enum.Font.FredokaOne, size
+	l.TextColor3 = color or Color3.new(1, 1, 1)
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.TextStrokeColor3, l.TextStrokeTransparency, l.ZIndex, l.Text = Color3.new(0, 0, 0), 0.2, 1000, ""
+	return l
+end
+
+local nameLabel = makeLabel(container, 28, 1, Color3.fromRGB(130, 210, 255))
+nameLabel.Text = "Tên: " .. (LocalPlayer and LocalPlayer.Name or "Unknown")
+
+local statsRow = Instance.new("Frame", container)
+statsRow.BackgroundTransparency, statsRow.Size, statsRow.LayoutOrder = 1, UDim2.new(1, 0, 0, 44), 2
+
+local row = Instance.new("UIListLayout", statsRow)
+row.FillDirection, row.VerticalAlignment = Enum.FillDirection.Horizontal, Enum.VerticalAlignment.Bottom
+row.SortOrder, row.Padding = Enum.SortOrder.LayoutOrder, UDim.new(0, 16)
+
+local fpsLabel = makeLabel(statsRow, 40, 1)
+fpsLabel.Text = "FPS: ..."
+local pingLabel = makeLabel(statsRow, 30, 2)
+local playersLabel = makeLabel(container, 28, 3)
+
+local function updatePlayers()
+	local n = #Players:GetPlayers()
+	playersLabel.Text = string.format("Người: %d/%d", n, MAX_PLAYERS)
+	playersLabel.TextColor3 = n >= MAX_PLAYERS and Color3.fromRGB(255, 85, 85)
+		or (n >= 9 and Color3.fromRGB(255, 200, 60) or Color3.fromRGB(85, 230, 130))
+end
+updatePlayers()
+Players.PlayerAdded:Connect(function() task.wait(0.1); updatePlayers() end)
+Players.PlayerRemoving:Connect(function() task.wait(0.1); updatePlayers() end)
+
+local samples = {}
+local function getPing()
+	local ok1, v = pcall(function() return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
+	if ok1 and type(v) == "number" and v >= 0 and v <= MAX_SANE_PING then return v end
+	local ok2, p = pcall(function() return LocalPlayer:GetNetworkPing() * 2000 end)
+	if ok2 and type(p) == "number" and p >= 0 and p <= MAX_SANE_PING then return p end
+end
+
+task.spawn(function()
+	while gui.Parent do
+		local ms = getPing()
+		if ms then
+			table.insert(samples, ms)
+			if #samples > PING_SAMPLES then table.remove(samples, 1) end
+			local c = table.clone(samples); table.sort(c)
+			local n = #c
+			local val = n % 2 == 1 and c[(n + 1) // 2] or (c[n // 2] + c[n // 2 + 1]) / 2
+			pingLabel.Text = string.format("Ping: %dms", math.floor(val + 0.5))
+			pingLabel.TextColor3 = val < 80 and Color3.fromRGB(85, 230, 130)
+				or (val < 150 and Color3.fromRGB(255, 200, 60) or Color3.fromRGB(255, 85, 85))
+		else
+			pingLabel.Text = "Ping: --"
+		end
+		task.wait(0.5)
+	end
+end)
+
+local frames, last, hue = 0, os.clock(), 0
+RunService.RenderStepped:Connect(function(deltaTime)
+	hue = (hue + deltaTime * 0.5) % 1
+	fpsLabel.TextColor3 = Color3.fromHSV(hue, 1, 1)
+
+	frames += 1
+	local now = os.clock()
+	if now - last >= 1 then
+		local fps = frames / (now - last)
+		frames, last = 0, now
+		fpsLabel.Text = string.format("FPS: %d", math.floor(fps))
+	end
+end)
+
+-- ===== Load realkid: đợi game, tải lại nếu lỗi, in lỗi ra console =====
+task.spawn(function()
+	local URL = "https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/kaitun.lua"
+
+	if not game:IsLoaded() then game.Loaded:Wait() end
+	local plr = game:GetService("Players").LocalPlayer
+	plr:WaitForChild("PlayerGui")
+	plr:WaitForChild("Data", 60)
+	task.wait(5) -- tránh tải cùng lúc với script kia
+
+	local fn
+	for i = 1, 10 do
+		local ok, src = pcall(function() return game:HttpGet(URL) end)
+		if ok and type(src) == "string" and #src > 0 then
+			local f, err = loadstring(src)
+			if f then fn = f break end
+			warn("[realkid] lần " .. i .. " lỗi biên dịch:", err, string.sub(src, 1, 100))
+		else
+			warn("[realkid] lần " .. i .. " tải lỗi:", src)
+		end
+		task.wait(math.min(5 * i, 30))
+	end
+	if not fn then return warn("[realkid] tải thất bại sau 10 lần") end
+
+	-- chỉ chạy 1 lần để không bị chạy chồng
+	local ok, err = xpcall(fn, debug.traceback)
+	if ok then print("[realkid] đã chạy") else warn("[realkid] lỗi khi chạy:", err) end
+end)
+
+-- ===== Đọc dữ liệu acc 1 chỗ duy nhất, các phần gửi web dùng chung =====
+local Shared = { owned = {}, level = 0, lever = false } -- đã thấy món nào thì giữ luôn
+local invCache, invAt
+local function scanInventory() -- 1 lần quét getgc lấy cả kiếm/súng và trái
+	if invCache and os.clock() - invAt < 10 then return invCache end
+	local inv = { weapons = {}, fruits = {} }
+	local scan = getgc or get_gc_objects
+	if not scan then return inv end
+	for _, t in ipairs(scan(true)) do
+		if type(t) == "table" and rawget(t, "Value") == nil then
+			local kind, name = rawget(t, "Type"), rawget(t, "Name")
+			if type(name) == "string" then
+				if kind == "Blox Fruit" then
+					table.insert(inv.fruits, t)
+				elseif (kind == "Sword" or kind == "Gun")
+					and (type(rawget(t, "Mastery")) == "number" or type(rawget(t, "Count")) == "number") then
+					inv.weapons[name] = true
+				end
+			end
+		end
+	end
+	invCache, invAt = inv, os.clock()
+	return inv
+end
+
+task.spawn(function()
+	if not game:IsLoaded() then game.Loaded:Wait() end
+	local player = game:GetService("Players").LocalPlayer
+	player:WaitForChild("Data")
+
+	-- gạt cần: chạy riêng để remote bị treo không làm đứng phần đọc khác
+	task.spawn(function()
+		local CommF = game:GetService("ReplicatedStorage"):WaitForChild("Remotes"):WaitForChild("CommF_")
+		while not Shared.lever do
+			pcall(function() Shared.lever = CommF:InvokeServer("CheckTempleDoor") == true end)
+			task.wait(15)
+		end
+	end)
+
+	while true do
+		pcall(function()
+			for _, box in ipairs({ player:FindFirstChild("Backpack"), player.Character }) do
+				for _, tool in ipairs(box:GetChildren()) do
+					if tool:IsA("Tool") then Shared.owned[tool.Name] = true end
+				end
+			end
+		end)
+		pcall(function()
+			for name in pairs(scanInventory().weapons) do Shared.owned[name] = true end
+		end)
+		pcall(function() Shared.level = tonumber(player.Data.Level.Value) or Shared.level end)
+		task.wait(15)
+	end
+end)
+
+-- ===== Auto God: báo web khi acc đủ CDK + SGT + Godhuman + gạt cần + level =====
+task.spawn(function()
+	local WEB_URL  = "http://78.154.103.53:10657"   -- địa chỉ web của bạn
+	local HOOK_KEY = "dmn-c702179bc43f316f6e316568"                    -- khớp với HOOK_KEY trong main.py
+	local CHECK_EVERY = 30                               -- giây giữa các lần kiểm tra
+	local MIN_LEVEL = 2800                               -- level tối thiểu (>= 2800)
+
+	-- Tên item cần có (sửa nếu tên trong game khác). SGT = Skull Guitar.
+	local REQUIRED = {
+	    CDK      = "Cursed Dual Katana",
+	    SGT      = "Skull Guitar",
+	    Godhuman = "Godhuman",
+	}
+
+	-- Thoát hẳn game (đóng cửa sổ Roblox), nếu bị chặn thì Kick dự phòng
+	local function thoatGame()
+	    task.wait(3) -- đợi 3s cho request gửi web xong hẳn
+	    local ok = pcall(function() game:Shutdown() end)
+	    if not ok then
+	        pcall(function() game:GetService("Players").LocalPlayer:Kick("Đã báo web xong, thoát game.") end)
+	    end
+	end
+
+	repeat task.wait() until game:IsLoaded()
+
+	local HttpService = game:GetService("HttpService")
+	local player = game:GetService("Players").LocalPlayer
+	repeat task.wait() until player and player:FindFirstChild("Data")
+
+	local httpRequest = (syn and syn.request) or (http and http.request) or http_request or request or (fluxus and fluxus.request)
+
+	local function sendToWeb()
+	    if not httpRequest then return false, "executor không có http_request" end
+	    local ok, res = pcall(httpRequest, {
+	        Url = WEB_URL .. "/api/hook/god",
+	        Method = "POST",
+	        Headers = { ["Content-Type"] = "application/json" },
+	        Body = HttpService:JSONEncode({ key = HOOK_KEY, username = player.Name }),
+	    })
+	    if not ok or not res then return false, tostring(res) end
+	    local okJson, data = pcall(function() return HttpService:JSONDecode(res.Body) end)
+	    if okJson and data and data.ok then return true, data end
+	    return false, res.Body
+	end
+
+	while true do
+	    local owned = Shared.owned
+	    local missing = {}
+	    for label, itemName in pairs(REQUIRED) do
+	        if not owned[itemName] then table.insert(missing, label) end
+	    end
+
+	    local level = Shared.level
+	    if level < MIN_LEVEL then table.insert(missing, "Level " .. level .. "/" .. MIN_LEVEL) end
+
+	    if #missing == 0 and Shared.lever then
+	        local sent, info = sendToWeb()
+	        if sent then
+	            print("[AutoGod] Đã báo web:", info.moved and "chuyển sang God" or ("giữ nguyên (" .. tostring(info.state) .. ")"))
+	            thoatGame()
+	            break
+	        else
+	            warn("[AutoGod] Gửi web lỗi:", info)
+	        end
+	    else
+	        print("[AutoGod] Chưa đủ. Thiếu:", #missing > 0 and table.concat(missing, ", ") or "đã đủ item, chưa gạt cần")
+	    end
+	    task.wait(CHECK_EVERY)
+	end
+end)
+
+-- Đặt FPS lại mỗi 3 giây vì script khác hoặc game có thể ghi đè
+task.spawn(function()
+	local setCap = setfpscap or set_fps_cap
+	if not setCap then return warn("[FPS] executor không có setfpscap") end
+	while true do
+		local ok, err = pcall(setCap, FPS_LIMIT)
+		if not ok then warn("[FPS] đặt FPS lỗi:", err) end
+		task.wait(3)
+	end
+end)
+
+-- ===== Kho trái: chỉ gửi web (trái Mythical + skin), không hiện bảng =====
+task.spawn(function()
+	local WEB_URL  = "http://78.154.103.53:10657"
+	local HOOK_KEY = "dmn-c702179bc43f316f6e316568"
+
+	repeat task.wait() until game:IsLoaded()
+	task.wait(20) -- đợi kho đồ tải xong
+
+	local HttpService = game:GetService("HttpService")
+	local player = game:GetService("Players").LocalPlayer
+	local httpRequest = (syn and syn.request) or (http and http.request) or http_request or request or (fluxus and fluxus.request)
+	local scan = getgc or get_gc_objects
+	if not scan or not httpRequest then return warn("[KhoTrái] executor thiếu getgc hoặc http_request") end
+
+	local function readFruits()
+		local counts, prices, names, mythical = {}, {}, {}, {}
+		for _, t in ipairs(scanInventory().fruits) do
+			if type(t) == "table" and rawget(t, "Type") == "Blox Fruit" and rawget(t, "Value") == nil then
+				local name, count = rawget(t, "Name"), rawget(t, "Count")
+				if type(name) == "string" and type(count) == "number" then
+					if not counts[name] then table.insert(names, name) end
+					counts[name] = math.max(counts[name] or 0, count)
+					if rawget(t, "Rarity") == 4 then mythical[name] = true end
+					prices[name] = math.max(prices[name] or 0, tonumber(rawget(t, "Price")) or 0)
+				end
+			end
+		end
+		table.sort(names, function(a, b)
+			if prices[a] ~= prices[b] then return prices[a] > prices[b] end
+			return a < b
+		end)
+		local fruits, skins = {}, {}
+		for _, name in ipairs(names) do
+			local short = string.match(name, "^(.+)%-%1$") or name
+			local item = { name = short, count = counts[name] }
+			if prices[name] == 0 or string.find(short, "(", 1, true) then
+				table.insert(skins, item) -- skin: lấy hết
+			elseif mythical[name] then
+				table.insert(fruits, item)
+			end
+		end
+		return fruits, skins, #names
+	end
+
+	while true do
+		local ok, err = pcall(function()
+			local fruits, skins, total = readFruits()
+			if total == 0 then return end -- kho chưa tải xong: không ghi đè dữ liệu cũ
+			local res = httpRequest({
+				Url = WEB_URL .. "/api/hook/fruits",
+				Method = "POST",
+				Headers = { ["Content-Type"] = "application/json" },
+				Body = HttpService:JSONEncode({ key = HOOK_KEY, username = player.Name, fruits = fruits, skins = skins }),
+			})
+			if not res or res.StatusCode ~= 200 then error(res and res.Body or "web không phản hồi") end
+		end)
+		if not ok then warn("[KhoTrái]", err) end
+		task.wait(120)
+	end
+end)
+
+-- ===== Báo trạng thái về web (Online/Offline + tiến độ) mỗi 40s =====
+task.spawn(function()
+	local WEB_URL  = "http://78.154.103.53:10657"
+	local HOOK_KEY = "dmn-c702179bc43f316f6e316568"
+
+	repeat task.wait() until game:IsLoaded()
+
+	local HttpService = game:GetService("HttpService")
+	local player = game:GetService("Players").LocalPlayer
+	local httpRequest = (syn and syn.request) or (http and http.request) or http_request or request or (fluxus and fluxus.request)
+	if not httpRequest then return warn("[Status] executor không có http_request") end
+
+	task.wait(15)
+	while true do
+		local ok, err = pcall(function()
+			local res = httpRequest({
+				Url = WEB_URL .. "/api/hook/status",
+				Method = "POST",
+				Headers = { ["Content-Type"] = "application/json" },
+				Body = HttpService:JSONEncode({
+					key = HOOK_KEY,
+					username = player.Name,
+					level = Shared.level,
+					cdk = Shared.owned["Cursed Dual Katana"] == true,
+					sgt = Shared.owned["Skull Guitar"] == true,
+					god = Shared.owned["Godhuman"] == true,
+					lever = Shared.lever,
+					pc = getgenv().PC_Name,
+				}),
+			})
+			if not res or res.StatusCode ~= 200 then error(res and res.Body or "web không phản hồi") end
+		end)
+		if not ok then warn("[Status]", err) end
+		task.wait(40)
+	end
+end)
