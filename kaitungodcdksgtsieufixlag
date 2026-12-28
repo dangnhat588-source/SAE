@@ -13,7 +13,7 @@ getgenv().WukongKaitunConfig = {
     },
 
     -- ===== Fragments / Raid =====
-    Fragments = { Enable = true, Max = 5000 },
+    Fragments = { Enable = true, Max = 40000 },
     Raid = {
         Chip   = "Ice",           -- "Ice", "Flame", "Quake", "Light", "Dark", ...
         Awaken = false,           -- true = tự awaken trái khi dư fragments
