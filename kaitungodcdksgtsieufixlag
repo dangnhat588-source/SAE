@@ -577,6 +577,12 @@ task.spawn(function()
 	local httpRequest = (syn and syn.request) or (http and http.request) or http_request or request or (fluxus and fluxus.request)
 	if not httpRequest then return warn("[KhoTrái] executor không có http_request") end
 
+	-- Tên trái gốc thì không bao giờ xếp vào skin
+	local BASE = {}
+	for n in string.gmatch("Rocket Spin Blade Chop Spring Bomb Smoke Spike Flame Falcon Eagle Ice Sand Dark Diamond Light Rubber Barrier Revive Ghost Magma Quake Buddha Love Creation Spider Sound Phoenix Portal Lightning Rumble Pain Blizzard Gravity Mammoth T-Rex Dough Shadow Venom Control Spirit Gas Tiger Leopard Yeti Kitsune Dragon Magnet", "%S+") do
+		BASE[n] = true
+	end
+
 	local function readFruits()
 		local counts, prices, names, mythical, free = {}, {}, {}, {}, {}
 		for _, t in ipairs(scanInventory().fruits) do
@@ -600,12 +606,13 @@ task.spawn(function()
 		for _, name in ipairs(names) do
 			local short = string.match(name, "^(.+)%-%1$") or name
 			local item = { name = short, count = counts[name] }
-			if free[name] or string.find(short, "(", 1, true) then
+			local isSkin = string.find(short, "(", 1, true) ~= nil or (free[name] == true and not BASE[short])
+			if isSkin then
 				table.insert(skins, item) -- skin: lấy hết
 			elseif mythical[name] then
 				table.insert(fruits, item)
 			end
-			if not free[name] and not string.find(short, "(", 1, true) then
+			if not isSkin then
 				table.insert(all, item) -- mọi trái (không tính skin) cho Tracker
 			end
 		end
