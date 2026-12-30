@@ -235,44 +235,15 @@ gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 pcall(function() gui.OnTopOfCoreBlur = true end)
 gui.Parent = parent
 
--- ===== Nút Render 3D =====
-do
-	local button = Instance.new("TextButton", gui)
-	button.AnchorPoint = Vector2.new(1, 0.5)
-	button.Position = UDim2.new(1, -12, 0.5, 0)
-	button.Size = UDim2.fromOffset(140, 32)
-	button.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
-	button.BorderSizePixel = 0
-	button.Font, button.TextSize, button.TextColor3 = Enum.Font.GothamBold, 13, Color3.new(1, 1, 1)
-	button.Text = "Tắt 3D: BẬT"
-	Instance.new("UICorner", button).CornerRadius = UDim.new(0, 6)
-
-	-- Gỡ khóa cam còn sót từ bản chạy trước
-	pcall(function() RunService:UnbindFromRenderStep("KhoaCam") end)
-	pcall(function() RunService:UnbindFromRenderStep("FpsLockCamera") end)
-	pcall(function()
-		local cam = Workspace.CurrentCamera
-		cam.CameraType = Enum.CameraType.Custom
-		local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-		if hum then cam.CameraSubject = hum end
-	end)
-
-	-- Giữ 3D đúng theo nút, kể cả khi script khác tự tắt
-	local rendering = false -- mặc định tắt 3D
-	task.spawn(function()
-		while gui.Parent do
-			pcall(function() RunService:Set3dRenderingEnabled(rendering) end)
-			task.wait(1)
-		end
-	end)
-	button.Activated:Connect(function()
-		local wanted = not rendering
-		if pcall(function() RunService:Set3dRenderingEnabled(wanted) end) then
-			rendering = wanted
-			button.Text = rendering and "Tắt 3D: TẮT" or "Tắt 3D: BẬT"
-		end
-	end)
-end
+-- Gỡ khóa cam còn sót từ bản chạy trước
+pcall(function() RunService:UnbindFromRenderStep("KhoaCam") end)
+pcall(function() RunService:UnbindFromRenderStep("FpsLockCamera") end)
+pcall(function()
+	local cam = Workspace.CurrentCamera
+	cam.CameraType = Enum.CameraType.Custom
+	local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+	if hum then cam.CameraSubject = hum end
+end)
 
 local container = Instance.new("Frame", gui)
 container.BackgroundTransparency = 1
