@@ -20,7 +20,7 @@ getgenv().Configs = {
     };
     ["Auto Active Race V4"] = true;
     ["FPS Limit"] = 10;
-    ["Auto Load"] = false;
+    ["Auto Load"] = true;
     ["Boost FPS"] = true;
     ["Random Fruits"] = true;
     ["Hop Fruits"] = true; -- Bật để hop tìm trái 1M lên sea 3
