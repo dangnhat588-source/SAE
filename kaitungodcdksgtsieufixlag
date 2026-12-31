@@ -159,70 +159,8 @@ pcall(function()
 	terrain.WaterReflectance = 0
 end)
 
--- Không đụng vào nhân vật người chơi
-local function isCharacter(obj)
-	local model = obj:FindFirstAncestorOfClass("Model")
-	while model do
-		if Players:GetPlayerFromCharacter(model) then return true end
-		model = model:FindFirstAncestorOfClass("Model")
-	end
-	return false
-end
-
-local function optimizeObject(obj)
-	if isCharacter(obj) then return end
-	if obj:IsA("BasePart") then
-		obj.Material = Enum.Material.Plastic
-		obj.Reflectance = 0
-		obj.CastShadow = false
-		if obj:IsA("MeshPart") then obj.TextureID = "" end
-	elseif obj:IsA("Sound") then
-		obj.Volume = 0
-	elseif obj:IsA("SpecialMesh") then
-		obj.TextureId = ""
-	elseif obj:IsA("SurfaceAppearance") or obj:IsA("Clouds") or obj:IsA("Atmosphere") then
-		obj:Destroy()
-	elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam")
-		or obj:IsA("Smoke") or obj:IsA("Fire") or obj:IsA("Sparkles")
-		or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
-		obj.Enabled = false
-	elseif obj:IsA("Decal") then -- gồm cả Texture
-		obj.Transparency = 1
-	elseif obj:IsA("Explosion") then
-		obj.Visible = false
-	end
-end
-
--- Quét đúng 1 lần sau khi game tải xong (chạy lại script cũng không quét lại)
-task.spawn(function()
-	local env = getgenv()
-	if env.FixLagDone then return end
-	env.FixLagDone = true
-	repeat task.wait() until game:IsLoaded()
-	task.wait(15) -- đợi map hiện ra
-	for _, root in ipairs({ Workspace, Lighting }) do
-		for i, obj in ipairs(root:GetDescendants()) do
-			pcall(optimizeObject, obj)
-			if i % 500 == 0 then task.wait() end
-		end
-	end
-end)
-
 -- ===== Tắt âm thanh =====
 pcall(function() UserSettings():GetService("UserGameSettings").MasterVolume = 0 end)
-
--- ===== Xoá nhân vật người chơi khác (chỉ phía máy mình, giữ nhân vật mình) =====
-local function watchPlayer(p)
-	if p == LocalPlayer then return end
-	local function remove(char)
-		task.wait(1) -- đợi game gắn xong nhân vật rồi mới xoá
-		pcall(function() char:Destroy() end)
-	end
-	p.CharacterAdded:Connect(remove)
-	if p.Character then task.spawn(remove, p.Character) end
-end
-Players.PlayerAdded:Connect(watchPlayer)
-for _, p in ipairs(Players:GetPlayers()) do watchPlayer(p) end
 
 local ok, parent = pcall(function() return (gethui and gethui()) or CoreGui end)
 parent = (ok and parent) or LocalPlayer:WaitForChild("PlayerGui")
