@@ -35,7 +35,7 @@ getgenv().Configs = {
     ["FPS Limit"] = 10;
     ["Auto Load"] = true;
     ["Boost FPS"] = true;
-    ["Random Fruits"] = false;
+    ["Random Fruits"] = true;
     ["Hop Fruits"] = true; -- Bật để hop tìm trái 1M lên sea 3
     ["Hop Near"] = {Enabled = false; Distance = 500;};-- Hop khi có người chơi khác ở gần
     ["Webhook"] = {
