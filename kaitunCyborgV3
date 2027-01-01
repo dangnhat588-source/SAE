@@ -1,3 +1,38 @@
+getgenv().PC_Name = getgenv().PC_Name or "DangNhat One"
+
+-- ===== Báo Online về web mỗi 40s =====
+task.spawn(function()
+    local WEB_URL  = "http://78.154.103.53:10657"
+    local HOOK_KEY = "dmn-c702179bc43f316f6e316568"
+
+    if not game:IsLoaded() then game.Loaded:Wait() end
+
+    local HttpService = game:GetService("HttpService")
+    local Players = game:GetService("Players")
+    local player = Players.LocalPlayer or Players.PlayerAdded:Wait()
+    local httpRequest = (syn and syn.request) or (http and http.request) or http_request or request or (fluxus and fluxus.request)
+    if not httpRequest then return warn("[Status] executor không có http_request") end
+
+    while true do
+        local ok, err = pcall(function()
+            local res = httpRequest({
+                Url = WEB_URL .. "/api/hook/status",
+                Method = "POST",
+                Headers = { ["Content-Type"] = "application/json" },
+                Body = HttpService:JSONEncode({
+                    key = HOOK_KEY,
+                    username = player.Name,
+                    pc = getgenv().PC_Name,
+                    ping = true, -- chỉ báo online, không ghi đè tiến độ God
+                }),
+            })
+            if not res or res.StatusCode ~= 200 then error(res and res.Body or "web không phản hồi") end
+        end)
+        if not ok then warn("[Status]", err) end
+        task.wait(40)
+    end
+end)
+
 local j="{\"RaceV4Enabled\":false,\"RaceV3Enabled\":false,\"AttackHeight\":30,\"TushitaEnabled\":false,\"AttackEnabled\":true,\"PullLeverEnabled\":false,\"DebugEnabled\":false,\"GhostFruitEnabled\":false,\"SearchPause\":10,\"RaidEnabled\":false,\"BerryEnabled\":false,\"GuitarEnabled\":false,\"AuraEnabled\":true,\"KenEnabled\":false,\"WebhookAddress\":\"\",\"PortalEnabled\":true,\"AutoLoadEnabled\":true,\"CyborgEnabled\":true,\"MovementSpeed\":200,\"TTKEnabled\":false,\"RandomEnabled\":false,\"Destination\":\"Berries\",\"Language\":\"Tiếng Việt\",\"GunHeight\":35,\"BuyLegendaryEnabled\":false,\"VisitedJobs\":{\"6fb7b6f8-b1a6-4275-a9d8-2b3f0c8f40b5\":true,\"34b478d0-3735-47da-8d69-9f9cc3f64103\":true,\"29627f95-dd39-4414-8266-59db72c4d7e9\":true,\"6cbe4fdd-3ebe-4a37-9a87-3a6c22be93f1\":true,\"45556371-103f-448a-8b29-36c1bb16d88c\":true,\"79c037cc-3575-4a51-8fa5-fc1207af7c3b\":true},\"YamaEnabled\":false,\"FruitWebhookEnabled\":false,\"WebhookEnabled\":false,\"BossEnabled\":false,\"StoreEnabled\":false,\"GhoulEnabled\":false,\"WeaponCategory\":\"Melee\",\"SearchEnabled\":false,\"BuyHakiColorEnabled\":false,\"InitialSide\":\"Marines\",\"ChestEnabled\":false,\"PortalFruitEnabled\":false,\"FruitEnabled\":false}";if writefile then writefile('RealKidHop_'..tostring(game:GetService('Players').LocalPlayer.UserId)..'.json',j) end;getgenv().RealKidHopConfig=game:GetService('HttpService'):JSONDecode(j)
 getgenv().Key = "TRAU_PREMIUM_C23E45E74D6A79015DD41575B13DA1EF2855A0688BE7B810"
 loadstring(game:HttpGet("https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/RealKidHop.lua"))()
