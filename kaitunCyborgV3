@@ -1,56 +1,121 @@
 getgenv().PC_Name = getgenv().PC_Name or "DangNhat One"
 
--- ===== Bảng thông tin acc + FPS =====
+-- ===== Bảng thông tin (giống bản trên) =====
 task.spawn(function()
-    if not game:IsLoaded() then game.Loaded:Wait() end
-    local Players = game:GetService("Players")
-    local RunService = game:GetService("RunService")
-    local player = Players.LocalPlayer or Players.PlayerAdded:Wait()
+if not game:IsLoaded() then game.Loaded:Wait() end
+local RunService = game:GetService("RunService")
+local CoreGui = game:GetService("CoreGui")
+local Players = game:GetService("Players")
+local Stats = game:GetService("Stats")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local MAX_PLAYERS, MAX_SANE_PING, PING_SAMPLES = 12, 3000, 5
 
-    local ok, parent = pcall(function() return (gethui and gethui()) or game:GetService("CoreGui") end)
-    parent = (ok and parent) or player:WaitForChild("PlayerGui")
-    if parent:FindFirstChild("CyborgHUD") then parent.CyborgHUD:Destroy() end
+local ok, parent = pcall(function() return (gethui and gethui()) or CoreGui end)
+parent = (ok and parent) or LocalPlayer:WaitForChild("PlayerGui")
+if parent:FindFirstChild("InfoHUD") then parent.InfoHUD:Destroy() end
+if parent:FindFirstChild("FPSLabelGUI") then parent.FPSLabelGUI:Destroy() end
 
-    local gui = Instance.new("ScreenGui")
-    gui.Name, gui.ResetOnSpawn, gui.IgnoreGuiInset, gui.DisplayOrder = "CyborgHUD", false, true, 2147483647
-    gui.Parent = parent
+local gui = Instance.new("ScreenGui")
+gui.Name, gui.ResetOnSpawn, gui.IgnoreGuiInset, gui.DisplayOrder = "InfoHUD", false, true, 2147483647
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+pcall(function() gui.OnTopOfCoreBlur = true end)
+gui.Parent = parent
 
-    local label = Instance.new("TextLabel", gui)
-    label.BackgroundTransparency = 1
-    label.Position = UDim2.new(0, 16, 0, 14)
-    label.Size = UDim2.new(0, 420, 0, 220)
-    label.Font, label.TextSize = Enum.Font.FredokaOne, 24
-    label.TextColor3 = Color3.new(1, 1, 1)
-    label.TextStrokeTransparency = 0.2
-    label.TextXAlignment, label.TextYAlignment = Enum.TextXAlignment.Left, Enum.TextYAlignment.Top
+-- Gỡ khóa cam còn sót từ bản chạy trước
+pcall(function() RunService:UnbindFromRenderStep("KhoaCam") end)
+pcall(function() RunService:UnbindFromRenderStep("FpsLockCamera") end)
+pcall(function()
+	local cam = Workspace.CurrentCamera
+	cam.CameraType = Enum.CameraType.Custom
+	local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+	if hum then cam.CameraSubject = hum end
+end)
 
-    local frames = 0
-    RunService.RenderStepped:Connect(function() frames += 1 end)
+local container = Instance.new("Frame", gui)
+container.BackgroundTransparency = 1
+container.Position = UDim2.new(0, 16, 0, 14)
+container.Size = UDim2.new(0, 420, 0, 140)
 
-    local function value(name)
-        local data = player:FindFirstChild("Data")
-        local v = data and data:FindFirstChild(name)
-        return v and tostring(v.Value) or "?"
-    end
+local col = Instance.new("UIListLayout", container)
+col.SortOrder, col.Padding = Enum.SortOrder.LayoutOrder, UDim.new(0, 4)
 
-    local start, last = os.clock(), os.clock()
-    while gui.Parent do
-        task.wait(1)
-        local now = os.clock()
-        local fps = math.floor(frames / (now - last))
-        frames, last = 0, now
-        local okPing, ping = pcall(function() return math.floor(player:GetNetworkPing() * 2000) end)
-        local t = math.floor(now - start)
-        label.Text = table.concat({
-            "Tên: " .. player.Name,
-            "Máy: " .. tostring(getgenv().PC_Name),
-            "FPS: " .. fps .. "   Ping: " .. (okPing and ping .. "ms" or "--"),
-            "Level: " .. value("Level") .. "   Race: " .. value("Race"),
-            "Beli: " .. value("Beli") .. "   Frag: " .. value("Fragments"),
-            "Người: " .. #Players:GetPlayers() .. "/" .. Players.MaxPlayers,
-            string.format("Đã chạy: %02d:%02d:%02d", t // 3600, t % 3600 // 60, t % 60),
-        }, "\n")
-    end
+local function makeLabel(p, size, order, color)
+	local l = Instance.new("TextLabel", p)
+	l.BackgroundTransparency, l.AutomaticSize = 1, Enum.AutomaticSize.XY
+	l.Size, l.LayoutOrder = UDim2.new(0, 0, 0, size + 4), order
+	l.Font, l.TextSize = Enum.Font.FredokaOne, size
+	l.TextColor3 = color or Color3.new(1, 1, 1)
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.TextStrokeColor3, l.TextStrokeTransparency, l.ZIndex, l.Text = Color3.new(0, 0, 0), 0.2, 1000, ""
+	return l
+end
+
+local nameLabel = makeLabel(container, 28, 1, Color3.fromRGB(130, 210, 255))
+nameLabel.Text = "Tên: " .. (LocalPlayer and LocalPlayer.Name or "Unknown")
+
+local statsRow = Instance.new("Frame", container)
+statsRow.BackgroundTransparency, statsRow.Size, statsRow.LayoutOrder = 1, UDim2.new(1, 0, 0, 44), 2
+
+local row = Instance.new("UIListLayout", statsRow)
+row.FillDirection, row.VerticalAlignment = Enum.FillDirection.Horizontal, Enum.VerticalAlignment.Bottom
+row.SortOrder, row.Padding = Enum.SortOrder.LayoutOrder, UDim.new(0, 16)
+
+local fpsLabel = makeLabel(statsRow, 40, 1)
+fpsLabel.Text = "FPS: ..."
+local pingLabel = makeLabel(statsRow, 30, 2)
+local playersLabel = makeLabel(container, 28, 3)
+
+local function updatePlayers()
+	local n = #Players:GetPlayers()
+	playersLabel.Text = string.format("Người: %d/%d", n, MAX_PLAYERS)
+	playersLabel.TextColor3 = n >= MAX_PLAYERS and Color3.fromRGB(255, 85, 85)
+		or (n >= 9 and Color3.fromRGB(255, 200, 60) or Color3.fromRGB(85, 230, 130))
+end
+updatePlayers()
+Players.PlayerAdded:Connect(function() task.wait(0.1); updatePlayers() end)
+Players.PlayerRemoving:Connect(function() task.wait(0.1); updatePlayers() end)
+
+local samples = {}
+local function getPing()
+	local ok1, v = pcall(function() return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
+	if ok1 and type(v) == "number" and v >= 0 and v <= MAX_SANE_PING then return v end
+	local ok2, p = pcall(function() return LocalPlayer:GetNetworkPing() * 2000 end)
+	if ok2 and type(p) == "number" and p >= 0 and p <= MAX_SANE_PING then return p end
+end
+
+task.spawn(function()
+	while gui.Parent do
+		local ms = getPing()
+		if ms then
+			table.insert(samples, ms)
+			if #samples > PING_SAMPLES then table.remove(samples, 1) end
+			local c = table.clone(samples); table.sort(c)
+			local n = #c
+			local val = n % 2 == 1 and c[(n + 1) // 2] or (c[n // 2] + c[n // 2 + 1]) / 2
+			pingLabel.Text = string.format("Ping: %dms", math.floor(val + 0.5))
+			pingLabel.TextColor3 = val < 80 and Color3.fromRGB(85, 230, 130)
+				or (val < 150 and Color3.fromRGB(255, 200, 60) or Color3.fromRGB(255, 85, 85))
+		else
+			pingLabel.Text = "Ping: --"
+		end
+		task.wait(0.5)
+	end
+end)
+
+local frames, last, hue = 0, os.clock(), 0
+RunService.RenderStepped:Connect(function(deltaTime)
+	hue = (hue + deltaTime * 0.5) % 1
+	fpsLabel.TextColor3 = Color3.fromHSV(hue, 1, 1)
+
+	frames += 1
+	local now = os.clock()
+	if now - last >= 1 then
+		local fps = frames / (now - last)
+		frames, last = 0, now
+		fpsLabel.Text = string.format("FPS: %d", math.floor(fps))
+	end
+end)
 end)
 
 -- ===== Báo Online về web mỗi 40s =====
