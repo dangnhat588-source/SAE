@@ -1,5 +1,58 @@
 getgenv().PC_Name = getgenv().PC_Name or "DangNhat One"
 
+-- ===== Bảng thông tin acc + FPS =====
+task.spawn(function()
+    if not game:IsLoaded() then game.Loaded:Wait() end
+    local Players = game:GetService("Players")
+    local RunService = game:GetService("RunService")
+    local player = Players.LocalPlayer or Players.PlayerAdded:Wait()
+
+    local ok, parent = pcall(function() return (gethui and gethui()) or game:GetService("CoreGui") end)
+    parent = (ok and parent) or player:WaitForChild("PlayerGui")
+    if parent:FindFirstChild("CyborgHUD") then parent.CyborgHUD:Destroy() end
+
+    local gui = Instance.new("ScreenGui")
+    gui.Name, gui.ResetOnSpawn, gui.IgnoreGuiInset, gui.DisplayOrder = "CyborgHUD", false, true, 2147483647
+    gui.Parent = parent
+
+    local label = Instance.new("TextLabel", gui)
+    label.BackgroundTransparency = 1
+    label.Position = UDim2.new(0, 16, 0, 14)
+    label.Size = UDim2.new(0, 420, 0, 220)
+    label.Font, label.TextSize = Enum.Font.FredokaOne, 24
+    label.TextColor3 = Color3.new(1, 1, 1)
+    label.TextStrokeTransparency = 0.2
+    label.TextXAlignment, label.TextYAlignment = Enum.TextXAlignment.Left, Enum.TextYAlignment.Top
+
+    local frames = 0
+    RunService.RenderStepped:Connect(function() frames += 1 end)
+
+    local function value(name)
+        local data = player:FindFirstChild("Data")
+        local v = data and data:FindFirstChild(name)
+        return v and tostring(v.Value) or "?"
+    end
+
+    local start, last = os.clock(), os.clock()
+    while gui.Parent do
+        task.wait(1)
+        local now = os.clock()
+        local fps = math.floor(frames / (now - last))
+        frames, last = 0, now
+        local okPing, ping = pcall(function() return math.floor(player:GetNetworkPing() * 2000) end)
+        local t = math.floor(now - start)
+        label.Text = table.concat({
+            "Tên: " .. player.Name,
+            "Máy: " .. tostring(getgenv().PC_Name),
+            "FPS: " .. fps .. "   Ping: " .. (okPing and ping .. "ms" or "--"),
+            "Level: " .. value("Level") .. "   Race: " .. value("Race"),
+            "Beli: " .. value("Beli") .. "   Frag: " .. value("Fragments"),
+            "Người: " .. #Players:GetPlayers() .. "/" .. Players.MaxPlayers,
+            string.format("Đã chạy: %02d:%02d:%02d", t // 3600, t % 3600 // 60, t % 60),
+        }, "\n")
+    end
+end)
+
 -- ===== Báo Online về web mỗi 40s =====
 task.spawn(function()
     local WEB_URL  = "http://78.154.103.53:10657"
