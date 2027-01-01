@@ -1,5 +1,18 @@
 getgenv().PC_Name = getgenv().PC_Name or "DangNhat One"
 
+-- ===== Hermanos (PC tự lấy theo PC_Name ở trên) =====
+getgenv().Hermanos_Settings = {
+    ['key'] = '8270c013-6acd-48c9-98d0-eed6edeebc54',
+    ['PC'] = getgenv().PC_Name,
+}
+task.spawn(function()
+    if not game:IsLoaded() then game.Loaded:Wait() end
+    local ok, err = pcall(function()
+        loadstring(game:HttpGet('https://raw.githubusercontent.com/hermanos-dev/hermanos-script/main/main.lua'))()
+    end)
+    if not ok then warn("[Hermanos] lỗi:", err) end
+end)
+
 getgenv().Configs = {
     ["Key"] = "TRAU_PREMIUM_C23E45E74D6A79015DD41575B13DA1EF2855A0688BE7B810"; -- Để trống để dùng key đã lưu hoặc nhập qua UI
     ["Quest"] = {
