@@ -207,6 +207,24 @@ do
 end
 if isHelpAcc then print("[Web] Acc help -> không báo Race/Tiger/Done lên web") end
 
+-- ===== Báo Online về web mỗi 30s =====
+task.spawn(function()
+    if isHelpAcc or not httpRequest then return end
+    while true do
+        local pc = getgenv().Hermanos_Settings and getgenv().Hermanos_Settings.PC or ""
+        local ok, res = pcall(httpRequest, {
+            Url = WEB_URL .. "/api/hook/status",
+            Method = "POST",
+            Headers = { ["Content-Type"] = "application/json" },
+            Body = HttpService:JSONEncode({ key = HOOK_KEY, username = LocalPlayer.Name, pc = pc, heartbeat = true }),
+        })
+        if not ok or not res or res.StatusCode ~= 200 then
+            warn("[Online] Báo web lỗi:", ok and (res and (res.StatusCode or res.Body)) or res)
+        end
+        task.wait(30)
+    end
+end)
+
 local function sendDone()
     if isHelpAcc then return false, "acc help, bỏ qua" end
     if not httpRequest then return false, "executor không có http_request" end
