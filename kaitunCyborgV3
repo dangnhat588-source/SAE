@@ -214,13 +214,13 @@ while true do
 end
 end)
 
--- ===== Đứng im quá 5s thì tắt rồi bật lại "Tự lấy tộc Cyborg V1" =====
+-- ===== Đứng im quá 10s thì tắt rồi bật lại "Tự lấy tộc Cyborg V1" =====
 task.spawn(function()
     if not game:IsLoaded() then game.Loaded:Wait() end
     local Players = game:GetService("Players")
     local player = Players.LocalPlayer or Players.PlayerAdded:Wait()
     local TEN = "Tự lấy tộc Cyborg V1"
-    local IM_TOI_DA = 5 -- giây
+    local IM_TOI_DA = 10 -- giây
 
     local function trangThai()
         local file = "RealKidHop_" .. player.UserId .. ".json"
