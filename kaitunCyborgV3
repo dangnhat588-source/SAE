@@ -251,12 +251,17 @@ task.spawn(function()
         return false
     end
 
-    -- đưa công tắc về đúng trạng thái muốn (true = bật, false = tắt)
-    local function dat(bat)
+    -- đang bật: bấm 2 lần (tắt rồi bật) | đang tắt: bấm 1 lần để bật
+    local function tatBat()
         local ok, err = pcall(function()
-            if trangThai() == bat then return end
+            local dangBat = trangThai()
             if not bamCongTac() then return warn("[DungIm] không bấm được công tắc") end
+            if dangBat then
+                task.wait(2)
+                bamCongTac()
+            end
             task.wait(1)
+            warn("[DungIm] công tắc Cyborg đang: " .. tostring(trangThai()))
         end)
         if not ok then warn("[DungIm] lỗi:", err) end
     end
@@ -278,26 +283,9 @@ task.spawn(function()
                 viTri, moc = hrp.Position, os.clock()
             elseif os.clock() - moc >= IM_TOI_DA then
                 warn("[DungIm] đứng im quá " .. IM_TOI_DA .. "s, tắt rồi bật lại")
-                dat(false)
-                task.wait(2)
-                dat(true)
+                tatBat()
                 viTri, moc = nil, os.clock()
             end
-        end
-        task.wait(1)
-    end
-end)
-
--- ===== Ẩn menu redz khi nó vừa hiện ra =====
-task.spawn(function()
-    if not game:IsLoaded() then game.Loaded:Wait() end
-    local root = gethui and gethui() or game:GetService("CoreGui")
-    for _ = 1, 60 do
-        local gui = root:FindFirstChild("redz-library-v5", true)
-        if gui then
-            task.wait(3) -- đợi menu dựng xong
-            gui.Enabled = false
-            break
         end
         task.wait(1)
     end
