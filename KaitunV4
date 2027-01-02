@@ -207,17 +207,23 @@ do
 end
 if isHelpAcc then print("[Web] Acc help -> không báo Race/Tiger/Done lên web") end
 
+-- Gửi POST JSON lên web (tự kèm key), trả về ok, res
+local function postWeb(path, body)
+    body.key = HOOK_KEY
+    return pcall(httpRequest, {
+        Url = WEB_URL .. path,
+        Method = "POST",
+        Headers = { ["Content-Type"] = "application/json" },
+        Body = HttpService:JSONEncode(body),
+    })
+end
+
 -- ===== Báo Online về web mỗi 30s =====
 task.spawn(function()
     if isHelpAcc or not httpRequest then return end
     while true do
         local pc = getgenv().Hermanos_Settings and getgenv().Hermanos_Settings.PC or ""
-        local ok, res = pcall(httpRequest, {
-            Url = WEB_URL .. "/api/hook/status",
-            Method = "POST",
-            Headers = { ["Content-Type"] = "application/json" },
-            Body = HttpService:JSONEncode({ key = HOOK_KEY, username = LocalPlayer.Name, pc = pc, heartbeat = true }),
-        })
+        local ok, res = postWeb("/api/hook/status", { username = LocalPlayer.Name, pc = pc, heartbeat = true })
         if not ok or not res or res.StatusCode ~= 200 then
             warn("[Online] Báo web lỗi:", ok and (res and (res.StatusCode or res.Body)) or res)
         end
@@ -228,14 +234,9 @@ end)
 local function sendDone()
     if isHelpAcc then return false, "acc help, bỏ qua" end
     if not httpRequest then return false, "executor không có http_request" end
-    local ok, res = pcall(httpRequest, {
-        Url = WEB_URL .. "/api/hook/done",
-        Method = "POST",
-        Headers = { ["Content-Type"] = "application/json" },
-        Body = HttpService:JSONEncode({ key = HOOK_KEY, username = LocalPlayer.Name,
-            race = (function() local ok, v = pcall(function() return tostring(LocalPlayer.Data.Race.Value) end) return ok and v or nil end)(),
-            tiger = (function() local ok, v = pcall(function() return tonumber(LocalPlayer.Data.Race.C.Value) end) return ok and v or nil end)() }),
-    })
+    local ok, res = postWeb("/api/hook/done", { username = LocalPlayer.Name,
+        race = (function() local ok, v = pcall(function() return tostring(LocalPlayer.Data.Race.Value) end) return ok and v or nil end)(),
+        tiger = (function() local ok, v = pcall(function() return tonumber(LocalPlayer.Data.Race.C.Value) end) return ok and v or nil end)() })
     if not ok or not res then return false, tostring(res) end
     local okJson, data = pcall(function() return HttpService:JSONDecode(res.Body) end)
     if okJson and data and data.ok then return true, data end
@@ -254,17 +255,7 @@ local function sendRaceTiger(race, tiger)
     if os.clock() < nextTry then return end      -- đang nghỉ sau lỗi, không gửi dồn dập
     sending = true
     task.spawn(function()
-        local ok, res = pcall(httpRequest, {
-            Url = WEB_URL .. "/api/hook/racetiger",
-            Method = "POST",
-            Headers = { ["Content-Type"] = "application/json" },
-            Body = HttpService:JSONEncode({
-                key = HOOK_KEY,
-                username = LocalPlayer.Name,
-                race = tostring(race),
-                tiger = tiger,
-            }),
-        })
+        local ok, res = postWeb("/api/hook/racetiger", { username = LocalPlayer.Name, race = tostring(race), tiger = tiger })
         local code = ok and res and res.StatusCode or nil
         if code == 200 then
             lastSentKey = key
@@ -289,7 +280,7 @@ local function thoatGame()
     end)
     if not ok then
         pcall(function()
-            game:GetService("Players").LocalPlayer:Kick("Đã báo web xong, thoát game.")
+            LocalPlayer:Kick("Đã báo web xong, thoát game.")
         end)
     end
 end
@@ -336,14 +327,12 @@ task.spawn(function()
         end
 
         if CommF then
-            pcall(function()
-                CommF:InvokeServer("LoadItem", "Skull Guitar", nil)
-            end)
-            task.wait(0.2)
-            pcall(function()
-                CommF:InvokeServer("LoadItem", "Cursed Dual Katana", nil)
-            end)
-            task.wait(0.2)
+            for _, item in ipairs({ "Skull Guitar", "Cursed Dual Katana" }) do
+                pcall(function()
+                    CommF:InvokeServer("LoadItem", item, nil)
+                end)
+                task.wait(0.2)
+            end
         end
 
         hasExecuted = true
@@ -360,28 +349,30 @@ task.spawn(function()
         thoatGame()
     end
 
+    -- Cập nhật chữ HUD, báo web, đạt Tiger 6 thì chạy showcase
+    local function refresh()
+        local tigerNum = tonumber(Tiger and Tiger.Value) or 0
+        local statusText = hasExecuted and " [Done]" or (tigerNum >= 6 and " [>=6]" or "")
+        raceTigerLabel.Text = string.format("Race: %s | Tiger: %s%s",
+            tostring(Race and Race.Value or "?"), tostring(Tiger and Tiger.Value or "?"), statusText)
+
+        if Race and Tiger and tonumber(Tiger.Value) then
+            sendRaceTiger(Race.Value, tonumber(Tiger.Value))
+        end
+
+        if tigerNum >= 6 and not hasExecuted and not isRunning then
+            task.spawn(runShowcaseOnce)
+        end
+    end
+
     local function bindSignals()
         if raceConn then raceConn:Disconnect(); raceConn = nil end
         if tigerConn then tigerConn:Disconnect(); tigerConn = nil end
         if Race then
-            raceConn = Race:GetPropertyChangedSignal("Value"):Connect(function()
-                local tigerNum = tonumber(Tiger and Tiger.Value) or 0
-                local statusText = hasExecuted and " [Done]" or (tigerNum >= 6 and " [>=6]" or "")
-                raceTigerLabel.Text = string.format("Race: %s | Tiger: %s%s", tostring(Race.Value), tostring(Tiger and Tiger.Value or "?"), statusText)
-            end)
+            raceConn = Race:GetPropertyChangedSignal("Value"):Connect(refresh)
         end
         if Tiger then
-            tigerConn = Tiger:GetPropertyChangedSignal("Value"):Connect(function()
-                local tigerNum = tonumber(Tiger.Value) or 0
-                local statusText = hasExecuted and " [Done]" or (tigerNum >= 6 and " [>=6]" or "")
-                raceTigerLabel.Text = string.format("Race: %s | Tiger: %s%s", tostring(Race and Race.Value or "?"), tostring(Tiger.Value), statusText)
-                if Race and tonumber(Tiger.Value) then
-                    sendRaceTiger(Race.Value, tonumber(Tiger.Value))
-                end
-                if tigerNum >= 6 and not hasExecuted and not isRunning then
-                    task.spawn(runShowcaseOnce)
-                end
-            end)
+            tigerConn = Tiger:GetPropertyChangedSignal("Value"):Connect(refresh)
         end
     end
 
@@ -409,19 +400,7 @@ task.spawn(function()
             bindSignals()
         end
 
-        local raceVal = Race and tostring(Race.Value) or "?"
-        local tigerVal = Tiger and tostring(Tiger.Value) or "?"
-        local tigerNum = tonumber(Tiger and Tiger.Value) or 0
-        local statusText = hasExecuted and " [Done]" or (tigerNum >= 6 and " [>=6]" or "")
-        raceTigerLabel.Text = string.format("Race: %s | Tiger: %s%s", raceVal, tigerVal, statusText)
-
-        if Race and Tiger and tonumber(Tiger.Value) then
-            sendRaceTiger(Race.Value, tonumber(Tiger.Value))
-        end
-
-        if tigerNum >= 6 and not hasExecuted and not isRunning then
-            task.spawn(runShowcaseOnce)
-        end
+        refresh()
     end
 
     bindSignals()
