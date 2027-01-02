@@ -31,26 +31,27 @@ print("[UpV4] Main.Account =", table.concat(upv4Accounts, ", "))
 
 getgenv().config = {
     Key = "TRAU_PREMIUM_C23E45E74D6A79015DD41575B13DA1EF2855A0688BE7B810",
-    Language = "vi",
+    Language = "vi", -- "vi" / "en"
     Enabled = true,
-    ["Auto Load"] = true,
-    FPS = 20,
-    TweenSpeed = 200,
+    ["Auto Load"] = true, -- Reload script and restore this config after teleport.
+    FPS = 10,
+    TweenSpeed = 200, -- Maximum 200
     Team = "Marines",
     AutoTrial = true,
     AutoUpgradeRace = true,
-    HelpGhoulV3 = false,
+    HelpGhoulV3 = false, -- Use the first two Help.Account usernames for Main's Ghoul V3 quest.
     Main = {
-        Account = upv4Accounts,
+        Account = upv4Accounts, -- tự lấy từ tab UpV4 trên web
         Tier = 6,
-        Gear = "A-B-A",
+        Gear = "A-B-A", -- A = Red, B = Blue
     },
     Help = { Account = {"EYTHANGDADEN","NHATPROCOM"}, Reset = true},
-    Fruit = { Random = false, Store = true },
+    Fruit = { Random = false, Store = false },
     Webhook = { Enabled = true, Url = "https://discord.com/api/webhooks/1456310274243166219/E-d5-s35qO6SZ9-3JuowoiZ_HQ887fWKPuLh-Kj-SlLyRNPgpQ3iqIOVwJx1b0qaWAd_", PingMode = "Không ping", UserId = "" },
-    trainingAreas = "Bone",
-    HopNear = false,
-    HopFullMoon = true,
+    trainingAreas = "Bone", -- "Bone" or "Cake"
+    HopNear = false, -- Hop when another player is within 500 studs during training
+    HopFullMoon = true, -- Hop to a Full Moon server when ready for Trial
+    HopNearFullMoon = true, -- Search Near Full Moon (up to ~6 min early) if enabled
 }
 
 getgenv().Hermanos_Settings = {
