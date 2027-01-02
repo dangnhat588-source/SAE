@@ -227,7 +227,36 @@ task.spawn(function()
         return game:GetService("HttpService"):JSONDecode(readfile(file)).CyborgEnabled
     end
 
+    local function bamNut(b)
+        for _, ten in ipairs({"Activated", "MouseButton1Click", "MouseButton1Down", "MouseButton1Up"}) do
+            local cs = getconnections(b[ten])
+            if #cs > 0 then
+                for _, c in ipairs(cs) do c:Fire() end
+                return true
+            end
+        end
+        return false
+    end
+
+    -- mở mục "Cày mục tiêu" (phải mở mục này thì mới bấm được Cyborg)
+    local function moMuc()
+        local root = gethui and gethui() or game:GetService("CoreGui")
+        for _, v in ipairs(root:GetDescendants()) do
+            if (v:IsA("TextLabel") or v:IsA("TextButton"))
+                and v.Text == "Cày mục tiêu" then
+                local b = v
+                while b and b ~= root do
+                    if b:IsA("GuiButton") and bamNut(b) then return true end
+                    b = b.Parent
+                end
+            end
+        end
+        return false
+    end
+
     local function bamCongTac()
+        if not moMuc() then warn("[DungIm] không mở được mục Cày mục tiêu") end
+        task.wait(0.5)
         local root = gethui and gethui() or game:GetService("CoreGui")
         for _, v in ipairs(root:GetDescendants()) do
             local o, dung = pcall(function() return v:IsA("TextLabel") and v.Text == TEN end)
