@@ -264,6 +264,11 @@ task.spawn(function()
     task.wait(20) -- đợi menu RealKid hiện ra
     local viTri, moc = nil, os.clock() -- chỉ tính vị trí: không đi, không bay
     while true do
+        -- đã là Cyborg thì thôi, phần báo web sẽ tự thoát game
+        local data = player:FindFirstChild("Data")
+        local race = data and data:FindFirstChild("Race")
+        if race and tostring(race.Value) == "Cyborg" then break end
+
         local char = player.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if not hrp then
@@ -278,6 +283,21 @@ task.spawn(function()
                 dat(true)
                 viTri, moc = nil, os.clock()
             end
+        end
+        task.wait(1)
+    end
+end)
+
+-- ===== Ẩn menu redz khi nó vừa hiện ra =====
+task.spawn(function()
+    if not game:IsLoaded() then game.Loaded:Wait() end
+    local root = gethui and gethui() or game:GetService("CoreGui")
+    for _ = 1, 60 do
+        local gui = root:FindFirstChild("redz-library-v5", true)
+        if gui then
+            task.wait(3) -- đợi menu dựng xong
+            gui.Enabled = false
+            break
         end
         task.wait(1)
     end
